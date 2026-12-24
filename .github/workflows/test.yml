@@ -1,0 +1,63 @@
+name: CPU tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  metrics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        python: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install './seam_metrics[video,tensors]' pytest
+      - run: python -m pip check
+      - name: Check the standalone install
+        run: |
+          python -I -c 'from importlib.util import find_spec; assert find_spec("torch") is None and find_spec("steprelay") is None'
+          seam-eval --help
+          python -m pytest -q -c /dev/null tests/test_metrics.py tests/test_formats.py tests/test_runs.py tests/test_review.py
+
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check source and build distributions
+        run: |
+          python -m pip install build twine ruff==0.17.8
+          ruff check .
+          ruff format --check .
+          python -m build --outdir "$PWD/dist" ./steprelay
+          python -m build --outdir "$PWD/dist" ./seam_metrics
+          python -m twine check --strict dist/*
+      - name: Install wheels in a fresh CPU environment
+        run: |
+          python -m venv "$RUNNER_TEMP/steprelay-env"
+          . "$RUNNER_TEMP/steprelay-env/bin/activate"
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install pytest "$(echo dist/steprelay_video-*.whl)[run]" "$(echo dist/seam_metrics-*.whl)[video,tensors]"
+          python -m pip check
+          echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
+      - name: Test installed packages and command lines
+        run: |
+          python -m pytest -q -c /dev/null tests
+          python examples/custom_model.py --report "$RUNNER_TEMP/review"
+          test -s "$RUNNER_TEMP/review/index.html"
+          steprelay-run wan --gpus 4 --dry-run
+          steprelay-run hunyuan --gpus 3 --benchmark --dry-run
+      - name: Preserve distributions for manual review
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: steprelay-distributions
+          path: dist/
+          if-no-files-found: error

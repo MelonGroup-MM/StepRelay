@@ -1,0 +1,75 @@
+# Validation
+
+## Paired quality checks
+
+Each pair shares a checkpoint, initial image, conditioning, sampler and random draws. The candidate uses StepRelay at offset 0. The reference uses fully committed history. We counted a visible regression when the candidate showed a clear additional problem, such as a disappearing object or a sudden deformation. A change in camera path alone did not qualify.
+
+| Checkpoint | Pairs | Decoded frames | Mean latent ΔR | Clear regressions | Additional uncertain cases |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SolarWM Wan2.2-5B SGF Stage 2 | 64 | 81 | +0.0032 | 2 | 1 |
+| minWM Hunyuan 1.5 Action2V DMD | 64 | 77 | +0.0070 | 0 | 0 |
+| SolarWM-H3 Stage 2 | 64 | 73 | +0.0223 | 3 | 1 |
+
+**What to inspect.** Wan showed a sudden appearance of trees one frame after a boundary and a disappearing cyclist. Neither was classified as an unambiguous jump on the exact boundary. A separate screen for periodic pauses flagged four extra candidates on Wan and nine pairs with pauses on both sides. Hunyuan had visible distortions in both outputs on 15 inputs. H3 showed one severe crop and two abrupt subject changes near the end. One of these had a negative clip-level ΔR.
+
+**Interpretation.** ΔR is the candidate's boundary-to-interior transition ratio minus the reference ratio. It measures changes concentrated at chunk boundaries. The visual screen also covers problems elsewhere. Inspect the video and individual boundary scores together. A small mean or zero flagged examples cannot establish equivalence.
+
+**Sampling and review.** Wan used 32 camera sequences with two seeds each. Hunyuan and H3 used the same 64 VBench-I2V image and prompt pairs with camera conditioning. Model-assisted visual review used keyframes and short windows. Wan review emphasized every boundary, while Hunyuan and H3 review sampled each clip and revisited suspicious segments. This was a screening exercise without an independent human panel. It can miss brief or subtle issues. The different inputs and review protocols preclude comparing the counts as model rankings.
+
+**Provenance.** Wan ran on H100 GPUs with the 0.4.1 timestep precision fix. Its initial eight development runs used different seeds and are excluded here. Hunyuan and H3 use archived inference outputs. The first eight pairs per model were matched to the 0.4.1 integrations on H800 GPUs. The other 56 per model came from the earlier implementation of the same schedule. All 192 pairs matched on their first latent chunk. The table summarizes quality checks across implementations. It is separate from the paper's timing measurements.
+
+## Implementation checks
+
+- **Wan.** Eight paired runs with the corrected adapter reproduced the single-worker StepRelay latents on four pipeline workers. In the larger sample, eight fully committed controls reproduced the native sampler exactly. The scheduler uses the model dtype for generation and history encoding, and FP32 timesteps when adding noise.
+- **Hunyuan.** One and four workers reproduced the same archived 20-frame latent tensor. A separate run exercised the launcher from image, text and camera inputs through decoding and paired scoring.
+- **H3.** The callback runs inside the upstream four-way sequence-parallel sampler with CPU KV offload. It changes the history used during denoising. The tested setup used SDPA for the visible segments. The upstream environment may require FlashAttention. In a separate two-worker check of one H3 pair, both schedules agreed on their first chunk. Both diverged from the four-worker archive starting at that first chunk, before any history read. Keep the sequence-parallel configuration fixed within each comparison.
+- **Metrics.** We rescored 64 stored pairs per model for Hunyuan and H3 with the 0.4.0 metric profiles. R and ΔR agreed with the archived NumPy measurements for every pair. A separate comparison with the original PyTorch evaluator on 384 latent clips across three schedules differed by less than 3.1 × 10⁻⁷ in R, ΔR and the transition means.
+
+**Checking the metric.** Replaying stored frame differences for 192 pairs reproduced the original ratios and paired deltas at all 896 latent boundaries. In a retrospective check, inspecting the eight highest peak ΔR clips per model included four of five previously flagged regressions. Sorting by mean ΔR included two. The labels include subject loss and cropping, and the cutoff was chosen after inspection. These counts describe a review order. They cannot establish seam detection accuracy or a universal threshold.
+
+**Pixel reproducibility.** Keep the PyAV and FFmpeg builds fixed across experiments. On one archived Wan pair with Python 3.12 and NumPy 2.5.5, pixel ΔR was 0.200698 with PyAV 15.1.0 and 0.200430 with PyAV 19.1.0. The candidate's decoded YUV420P bytes matched, but its converted RGB24 bytes differed. Latent ΔR was unchanged. Record the versions with `python -c "import av; print(av.__version__, av.library_versions)"` and score both videos of each pair in the same environment.
+
+## GPU scaling checks
+
+These are archived checks. Treat them as separate measurements with different baselines. The current package still needs its own four-GPU benchmark.
+
+**Wan on H800.** The 0.7.0 launcher ran one 81-frame input at 864 × 480. Each timing is the median of three denoising calls after one warmup. All outputs matched the stored latents for their respective schedules.
+
+| Configuration | GPUs | Median denoising time |
+| --- | ---: | ---: |
+| Standard, stock operators in the paired run | 1 | 4.036 s |
+| StepRelay, optimized operators in the paired run | 3 | 1.901 s |
+| Standard, optimized operators in a separate check | 1 | 2.223 s |
+| StepRelay, optimized operators in a single-worker simulation | 1 | 3.302 s |
+
+The paired 2.12× speedup includes both operator optimizations and overlap. Use `--benchmark` with matching optimization modes to isolate scheduling. The single-worker simulation incurs extra encoding work without overlap.
+
+**Hunyuan on H800.** We replayed one 77-frame input using the four-step DMD adapter at offset 0 with BF16 and PyTorch SDPA. Both worker counts reproduced the same candidate latents and the same fully committed reference latents, each matching its stored counterpart exactly. The two schedules agreed on the first chunk. Each timing is the median of three denoising passes after one warmup. The standard pass uses one GPU.
+
+| Pipeline GPUs | Paired standard | StepRelay | Speedup |
+| ---: | ---: | ---: | ---: |
+| 2 | 13.728 s | 13.114 s | 1.05× |
+| 3 | 13.670 s | 11.879 s | 1.15× |
+
+This checks two placements on a single input. It cannot identify the fastest configuration for other inputs or hosts. Use the [benchmark option](models.md#choosing-gpus) with your own sampler and kernels.
+
+**Wan on H100.** An earlier research implementation used four stages with one or two GPUs per stage. On eight 81-frame inputs, median paired speedups over one-GPU standard decoding were 1.96× on four GPUs and 1.90× on eight. The eight-GPU experiment used sequence parallelism within each stage. The current launcher uses one replica per worker and supports up to four workers per request.
+
+## Check your own deployment
+
+1. Start with matched conditioning, initial noise and all intermediate draws. Check the fully committed schedule against the native sampler before enabling early reads.
+2. Verify the first chunk and compare one-worker and distributed StepRelay outputs. Device and attention kernel differences can affect floating-point agreement.
+3. Score matched outputs with [seam-metrics](../seam_metrics/README.md). Inspect the largest local changes, small moving objects, occlusions, camera motion and a random sample of apparently good clips. Keep both halves of each pair.
+4. Benchmark speed separately on the target hardware. Record checkpoint, clip length, number of devices, precision, kernels, warmup, synchronization points and which encoding or decoding stages are included.
+
+## Installed package checks
+
+The [CPU suite](../tests) covers the scheduler, five KV layouts, reference checks, two-, three- and four-process Gloo execution, the launcher and standalone metrics. See [development instructions](../CONTRIBUTING.md) for commands.
+
+| Environment | Checks |
+| --- | --- |
+| Linux x86-64, Python 3.12, PyTorch 2.16 CPU | 145 passed including 2, 3 and 4 Gloo workers. Wan and Hunyuan launch previews passed for 1–4 devices. |
+| macOS arm64, Python 3.12, PyTorch 2.8 | 145 passed using the installed wheels. The CPU example also produced an offline report. |
+| Standalone metrics, Python 3.9 on macOS and 3.12 on Linux | 53 passed in each environment. A BF16 test that creates its fixture using PyTorch ran in the full suite. |
+
+The benchmark tests simulate the CUDA allocator and cross-worker maximum. Real memory and latency measurements require an actual GPU run. On one Apple silicon machine, importing PyTorch 2.16 alone aborted in Xbyak. If you encounter this on the CPU example, use a fresh Python 3.12 environment and run `python -m pip install "torch==2.8.0" ./steprelay ./seam_metrics` from the repository root.

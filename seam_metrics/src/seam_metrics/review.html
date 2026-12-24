@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Seam Metrics · Clip review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f4f6;color:#1b3042;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+header{background:#132c40;color:#fff}header>div,main{max-width:1460px;margin:auto;padding:18px 3.6%}
+header>div,.line,.tools,.legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header b{font-size:20px;letter-spacing:-.5px}header span{color:#afc7d7}
+.mark{background:repeating-linear-gradient(90deg,#77ded2 0 4px,transparent 4px 8px);width:28px;height:22px;clip-path:polygon(0 30%,22% 30%,22% 5%,47% 5%,47% 50%,77% 50%,77% 20%,100% 20%,100% 85%,70% 85%,70% 100%,43% 100%,43% 80%,0 80%)}
+h1,h2,p{margin:0}h1{font-size:26px;letter-spacing:-.8px}h2{font-size:19px;line-height:1.3;overflow-wrap:anywhere}main{padding-top:24px;padding-bottom:36px}
+.line{justify-content:space-between}.muted,small,.legend{color:#536a7d;font-size:13px}.intro{margin:5px 0 20px}.panel{background:#fff;border:1px solid #d8e2e9;border-radius:13px;overflow:hidden}
+.layout{display:grid;grid-template-columns:minmax(320px, .85fr) minmax(0,1.8fr);gap:18px;align-items:start}
+.detail{padding:22px}.tools{gap:8px;padding:14px}.tools input{min-width:98px;flex:1}.tools select{max-width:54%}
+button,input,select{border:1px solid #c6d3dd;border-radius:7px;background:#fff;color:inherit;font:inherit;padding:7px 10px}button,select{cursor:pointer}button:hover{background:#f1f8f8}
+button[aria-pressed=true]{background:#176c70;color:#fff;border-color:#176c70}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #e59355;outline-offset:-3px}
+#tabs{display:flex;gap:6px;flex-wrap:wrap}.listhead,.item{display:grid;grid-template-columns:26px minmax(0,1fr) 76px;align-items:center;gap:6px;padding:11px 15px;text-align:left;width:100%;border:0;border-radius:0;border-top:1px solid #e3eaf0}
+.listhead{font-size:12px;color:#536a7d;background:#f6f8fa}.item.active{box-shadow:inset 4px 0 #118580;background:#e7f6f3;color:#105956}
+.id{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-weight:600}.num{text-align:right}.item i{height:3px;display:block;border-radius:4px;background:#d77640;margin:3px 0 0 auto}.item i.neg{background:#7398ac}
+#list{overflow:auto;max-height:clamp(350px,67vh,870px)}#empty{padding:32px}.stats{display:grid;grid-template-columns:repeat(3,1fr);margin:18px 0 22px;border:1px solid #e0e7ed;border-radius:10px}.stats div{padding:13px 18px;min-width:0}.stats div+div{border-left:1px solid #e0e7ed}.stats b{font-size:23px;display:block;letter-spacing:-.6px;overflow-wrap:anywhere}
+.accent{color:#ad4a20}.legend{gap:16px;font-size:12px}.legend span:before{content:"";display:inline-block;background:var(--c);width:16px;height:3px;vertical-align:middle;margin-right:5px}
+svg{display:block;width:100%;margin-top:10px}svg text{fill:#4e6271;font-family:inherit;font-size:12px}
+table{border-collapse:collapse;width:100%;text-align:right;margin-top:10px;font-size:13px}th{color:#536a7d;font-weight:500}th,td{padding:8px;border-bottom:1px solid #e5ebef}td:first-child,th:first-child{text-align:left}tr.selected{background:#fff2e8;color:#8c3a16}td button{background:transparent;color:inherit;border:0;padding:2px 5px;text-decoration:underline;text-underline-offset:3px}
+.scroll{overflow:auto;max-height:330px}.spaced{margin-top:18px}.warn{color:#924019;background:#fff4e8;padding:10px 12px;border-radius:8px;margin-top:12px}footer{margin:17px 0;color:#536a7d;font-size:13px}.tag{color:#097773;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.1px;margin-bottom:7px}
+[hidden]{display:none!important}
+@media(max-width:850px){.layout{grid-template-columns:minmax(0,1fr)}#list{max-height:230px}.detail{padding:15px}.stats b{font-size:19px}.stats div{padding:11px 7px}main{padding:18px 12px}.legend{gap:8px}svg text{font-size:15px}}
+</style>
+<header><div><i class="mark"></i><b>Seam Metrics</b><span>Temporal continuity</span></div></header>
+<main>
+<div class="line"><h1>Clip review</h1><div id="tabs"></div></div>
+<p class="intro muted" id="summary"></p>
+<div class="layout">
+<section class="panel">
+<div class="tools"><input id="query" aria-label="Find clip" placeholder="Find clip" type="search"><select id="sort" aria-label="Order by"><option value="peak">Boundary peak</option><option value="mean">Clip mean</option></select></div>
+<div class="listhead"><span>#</span><span id="count"></span><span class="num" id="order"></span></div>
+<div id="list"></div></section>
+<div class="panel"><p id="empty" hidden>No matching clips.</p>
+<section class="detail" id="detail">
+<div class="tag" id="tag"></div><h2 id="name"></h2>
+<p class="warn" id="warning" hidden>First chunks differ. Check the input pairing and precision before interpreting ΔR.</p>
+<div class="stats" id="stats"></div>
+<div class="line"><b>Mean absolute frame change</b><div class="legend">
+<span style="--c:#0a827c">Candidate</span><span id="refLegend" style="--c:#8493aa">Reference</span><span style="--c:#dd7438">Boundary</span>
+</div></div>
+<svg id="chart" viewBox="0 0 730 210" role="img" aria-label="Transition differences and chunk boundaries"></svg>
+<div id="axis" class="muted"></div>
+<div class="line spaced"><b>Boundary transitions</b><small>Select a transition to highlight it</small></div>
+<div class="scroll"><table><thead id="cols"></thead><tbody id="body"></tbody></table></div>
+<div id="extra"></div>
+</section></div></div>
+<footer id="foot"></footer>
+</main>
+<script type="application/json" id="data">__REPORT_DATA__</script>
+<script>
+"use strict";
+const el=id=>document.getElementById(id), rows=JSON.parse(el("data").textContent);
+const txt=(id,v)=>el(id).textContent=v, node=(type,text)=>{const n=document.createElement(type);n.textContent=text;return n};
+const fmt=(v,signed=false)=>(signed&&v>0?"+":"")+v.toFixed(4);
+const domain=r=>r.group||((r.mode==="latent"?"Latent":"Pixel")+(r.metric==="R"?" · R":" · ΔR"));
+let active=rows.length?domain(rows[0]):"", selected, shown=[];
+function chart(s,frame){
+ const svg=el("chart"),max=Math.max(...s.changes,...(s.reference_changes||[]))||1;
+ svg.replaceChildren();
+ function draw(kind,props,label){
+   const t=document.createElementNS(svg.namespaceURI,kind);
+   Object.entries(props).forEach(([k,v])=>t.setAttribute(k,v));
+   if(label!==undefined)t.textContent=label;
+   svg.append(t);return t;
+ }
+ const x=f=>60+(f-1)*646/(s.frames-2), y=v=>172-151*v/max;
+ for(let j=0;j<=3;j++){let v=j*max/3;draw("line",{x1:60,y1:y(v),x2:706,y2:y(v),stroke:"#e1e9ed"});draw("text",{x:51,y:y(v)+4,"text-anchor":"end"},Number(v.toPrecision(3)))}
+ draw("rect",{x:x(frame)-9,y:13,width:18,height:159,fill:"#fce4d3",rx:3});
+ let last=-100;
+ for(const f of s.boundaries){
+  draw("line",{x1:x(f),x2:x(f),y1:13,y2:172,stroke:"#dd7438","stroke-dasharray":"4 4"});
+  if(f===frame||(x(f)-last>47&&Math.abs(x(f)-x(frame))>47)){draw("text",{x:x(f),y:194,"text-anchor":"middle","font-weight":f===frame?750:400},f);last=x(f)}
+ }
+ for(const [a,color] of [[s.reference_changes,"#8493aa"],[s.changes,"#0a827c"]]){
+  if(!a)continue;
+  draw("polyline",{fill:"none",stroke:color,"stroke-width":2.4,"stroke-linejoin":"round",points:a.map((v,i)=>x(i+1)+","+y(v)).join(" ")});
+  for(const f of s.boundaries)draw("circle",{cx:x(f),cy:y(a[f-1]),r:f===frame?5:3,fill:color,stroke:"#fff","stroke-width":1.3});
+ }
+}
+function details(r){
+ selected=r; el("empty").hidden=!!r;el("detail").hidden=!r;
+ for(const [i,b] of Array.from(el("list").children).entries()){
+  b.classList.toggle("active",shown[i]===r);b.setAttribute("aria-current",String(shown[i]===r))
+ }
+ el("extra").replaceChildren();
+ if(!r)return;
+ const s=r.score, paired=r.metric==="delta_R", metric=paired?"ΔR":"R";
+ txt("tag",r.mode+" · "+s.frames+" frames · "+s.boundaries.length+" boundaries");
+ txt("name",r.clip);el("warning").hidden=r.first_chunk_exact!==false;el("refLegend").hidden=!paired;
+ el("stats").replaceChildren();
+ for(const [label,value] of [["Mean "+metric,fmt(r.mean,paired)],["Peak "+metric,fmt(r.peak,paired)],["Peak transition",r.from_frame+" → "+r.to_frame]]){
+  const cell=node("div","");cell.append(node("small",label),node("b",value));el("stats").append(cell)
+ }
+ txt("axis","First "+r.mode+" frame of each new chunk · zero-based");
+ const head=node("tr","");for(const c of paired?["Frame pair","Reference R","Candidate R","ΔR"]:["Frame pair","Candidate R"])head.append(node("th",c));
+ el("cols").replaceChildren(head);el("body").replaceChildren();
+ function mark(i){for(const [j,tr] of Array.from(el("body").children).entries())tr.classList.toggle("selected",i===j);chart(s,s.boundaries[i])}
+ s.boundaries.forEach((f,i)=>{
+  const tr=node("tr",""),td=node("td",""),b=node("button",(f-1)+" → "+f);
+  b.onclick=()=>mark(i);td.append(b);tr.append(td);
+  if(paired)tr.append(node("td",fmt(s.reference_per_boundary[i])));
+  tr.append(node("td",fmt(s.per_boundary[i])));
+  if(paired)tr.append(node("td",fmt(s.delta_per_boundary[i],true)));
+  el("body").append(tr)
+ });
+ mark(s.boundaries.indexOf(r.to_frame));
+}
+function refresh(){
+ const group=rows.filter(r=>domain(r)===active), key=el("sort").value, rank=key+"_rank";
+ const paired=group.length&&group[0].metric==="delta_R", metric=paired?"ΔR":"R";
+ const mean=group.reduce((a,r)=>a+r.mean,0)/Math.max(1,group.length);
+ txt("summary",group.length+" clips  ·  Mean "+metric+" "+fmt(mean,paired)+"  ·  "+(paired?"Candidate minus reference. Review individual increases even when the mean is small.":"Higher R indicates a stronger transition relative to motion within chunks."));
+ txt("foot","Peak uses the largest signed boundary "+metric+". Rankings prioritize inspection. Other visual changes may occur between boundaries.");
+ shown=group.filter(r=>r.clip.toLowerCase().includes(el("query").value.trim().toLowerCase())).sort((a,b)=>a[rank]-b[rank]);
+ txt("count",shown.length+" of "+group.length+" clips"); txt("order",(key==="peak"?"Peak ":"Mean ")+metric);
+ const bound=shown.reduce((a,r)=>Math.max(a,Math.abs(r[key])),1e-12);
+ el("list").replaceChildren();el("list").scrollTop=0;
+ for(const r of shown){
+  const b=node("button",""),name=node("span",r.clip),v=node("span",fmt(r[key],paired)),bar=node("i","");
+  name.className="id";v.className="num";bar.style.width=(100*Math.abs(r[key])/bound)+"%";if(r[key]<0)bar.className="neg";v.append(bar);
+  b.title=r.clip;b.className="item";b.append(node("small",r[rank]),name,v);b.onclick=()=>details(r);el("list").append(b);
+ }
+ details(shown[0]);
+ for(const b of el("tabs").children)b.setAttribute("aria-pressed",String(b.textContent===active));
+}
+for(const k of new Set(rows.map(domain))){const b=node("button",k);b.onclick=()=>{active=k;el("query").value="";refresh()};el("tabs").append(b)}
+el("query").oninput=refresh;el("sort").onchange=refresh;refresh();
+</script>
+</html>

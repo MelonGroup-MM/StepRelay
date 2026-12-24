@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "seam-metrics"
+version = "0.6.1"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+description = "Measure temporal discontinuities at video chunk boundaries"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["numpy>=1.23"]
+
+[project.optional-dependencies]
+video = ["av>=12"]
+tensors = ["safetensors>=0.4"]
+
+[project.scripts]
+seam-eval = "seam_metrics.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+seam_metrics = ["review.html"]
+
+[project.urls]
+Repository = "https://github.com/MelonGroup-MM/StepRelay"
+Documentation = "https://github.com/MelonGroup-MM/StepRelay/tree/main/seam_metrics"
+Issues = "https://github.com/MelonGroup-MM/StepRelay/issues"
