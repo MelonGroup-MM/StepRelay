@@ -2,7 +2,7 @@
 
 **Training-free pipelining for autoregressive video diffusion.** Start the next chunk while its predecessor is still denoising. Each step reads an updated clean prediction encoded in the model's native KV format.
 
-[中文快速开始](docs/zh.md) · [Models](docs/models.md) · [Adapter guide](docs/adapters.md) · [Seam metrics](seam_metrics/README.md) · [Validation](docs/validation.md) · [Citation](CITATION.cff) · [Apache-2.0](LICENSE)
+[中文快速开始](docs/zh.md) · [GPU benchmarks](#gpu-benchmarks) · [Models](docs/models.md) · [Adapter guide](docs/adapters.md) · [Seam metrics](seam_metrics/README.md) · [Validation](docs/validation.md) · [Citation](CITATION.cff) · [Apache-2.0](LICENSE)
 
 ![Three video chunks scheduled over four GPU workers. Chunk B starts in slot 3 after GPU 0 has encoded the first clean prediction for A.](docs/schedule.svg)
 
@@ -40,13 +40,26 @@ Install just the packages you need. The scheduler distribution is `steprelay-vid
 | [minWM Hunyuan 1.5 Action2V DMD](docs/models.md#minwm-hunyuan-15) | `steprelay-run hunyuan` or `accelerate(model)` | 77 frames, 1 GPU for checks, 2–4 for pipelining |
 | [SolarWM-H3 Stage 2](docs/models.md#solarwm-h3) | `SolarH3()` or `compare_h3(...)` | **Experimental.** History selection inside the upstream sequence-parallel rollout |
 
-**Choosing GPUs.** Wan and Hunyuan default to `--gpus auto`. For the default four-step schedule, start with four GPUs if available. Two or three GPUs share steps. **One GPU cannot accelerate the pipeline** and re-encoding may slow it down. Limit shared hosts with `CUDA_VISIBLE_DEVICES`. Run `steprelay-run wan --dry-run` to preview the mapping, then use `--benchmark` on your own inputs to measure the benefit. See [GPU selection](docs/models.md#choosing-gpus).
-
 H3 retains the upstream execution order and has no step-parallel speedup claim. These integrations target the specific autoregressive checkpoints above.
 
-[Archived GPU measurements](docs/validation.md#gpu-scaling-checks) list the implementation and optimization settings for each run. Use `--benchmark` to measure both schedules on your hardware. The launcher reports the largest per-device PyTorch memory peak for each schedule.
-
 [Quality checks on 64 pairs per model](docs/validation.md#paired-quality-checks) found occasional object changes on Wan and cropping or deformation on H3. Hunyuan showed some distortions in both decoders. Inspect matched videos on your target inputs before deployment.
+
+## GPU benchmarks
+
+**Use four GPUs for the lowest single-request latency.** With the default four-step schedule, each GPU runs one step. On one GPU, re-encoding adds work without any overlap.
+
+| GPUs | Wan 2.2 · 81 frames | Hunyuan 1.5 · 77 frames | Recommended use |
+| ---: | ---: | ---: | --- |
+| 1 | 0.66× | 0.69× | Check StepRelay outputs. For lower latency use standard decoding (`--gpus 1 --offset 3`). |
+| 2 | 1.10× | 1.04× | Smallest pipeline. Check that the modest gain holds on your hardware. |
+| 3 | 1.17× | 1.15× | Use when a fourth GPU is unavailable. Two steps still share a GPU. |
+| 4 | **1.93×** | **1.76×** | Use `--gpus 4` or leave `--gpus auto` on a four-GPU host. |
+
+**How to read the table.** Each speedup compares StepRelay at offset 0 with single-GPU standard decoding **using the same operator optimizations**. We report the median of eight paired denoising speedups per model on H100 80 GB GPUs, including history refresh and communication. With the Wan optimizations disabled only on the reference, the four-GPU speedup is **3.23×** including both scheduling and operator improvements.
+
+**Output consistency.** For both models, every 2-, 3- and 4-GPU run exactly matched the complete BF16 latents of single-GPU StepRelay (48/48 comparisons, maximum absolute difference 0). The first chunk also matched standard decoding in all 64 runs. Later chunks differed from standard decoding because they read history earlier.
+
+Each GPU must fit a full replica. At offset 0, `--gpus auto` uses up to four visible GPUs per request. On shared hosts, set `CUDA_VISIBLE_DEVICES` first. Preview placement with `--dry-run` and check latency with `--benchmark`. See [how to benchmark](docs/models.md#choosing-gpus) and [measurement details](docs/validation.md#gpu-scaling-checks).
 
 ## Generate a matched pair
 

@@ -31,7 +31,22 @@ Each pair shares a checkpoint, initial image, conditioning, sampler and random d
 
 ## GPU scaling checks
 
-These are archived checks. Treat them as separate measurements with different baselines. The current package still needs its own four-GPU benchmark.
+### StepRelay 0.8.1 on H100
+
+We tested the installed `steprelay-video` 0.8.1 and `seam-metrics` 0.6.1 wheels on a single node per model with H100 80 GB GPUs, CUDA 12.9 and PyTorch 2.9.1. Each model used eight inputs, batch size one, BF16 and four steps. For each input, we kept the checkpoint, conditioning, seed and random draws fixed across placements. Wan used the Triton path selected by `auto` on both schedules. A wrapper normalized the FlashAttention 3 return format for SolarWM on both paths. Hunyuan used the upstream minWM operators.
+
+| Median denoising time | Standard, 1 GPU | StepRelay, 1 GPU | 2 GPUs | 3 GPUs | 4 GPUs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Wan 2.2, 81 frames | 2.740 s | 4.173 s | 2.490 s | 2.334 s | 1.423 s |
+| Hunyuan 1.5, 77 frames | 14.000 s | 20.344 s | 13.401 s | 12.161 s | 7.961 s |
+
+After one warmup per input and configuration, we timed three calls and took the median. Each call uses the slowest worker's time, including re-encoding, transfers and result distribution. Loading, input encoding, VAE decoding and file I/O are excluded. The table shows medians over inputs. The [speedups](../README.md#gpu-benchmarks) use the median of per-input ratios, each relative to the same clip's standard time. For Wan, turning off the optional optimizations only on the standard path gave a 4.596 s reference and a 3.23× combined speedup on four GPUs.
+
+We compared full BF16 latent tensors with `torch.equal`. Standard decoding (offset 3) reproduced the upstream sampler on all 16 inputs. With StepRelay (offset 0), all 64 first chunks matched standard decoding. All 48 multi-GPU outputs matched their single-GPU StepRelay counterparts, including every later chunk. The CLI independently reproduced both outputs on one four-GPU input per model. These tests check numerical consistency across placements. See [paired quality checks](#paired-quality-checks) for visual differences between schedules.
+
+### Earlier implementations
+
+The following runs used different implementations, inputs or baselines. Compare configurations within each experiment.
 
 **Wan on H800.** The 0.7.0 launcher ran one 81-frame input at 864 × 480. Each timing is the median of three denoising calls after one warmup. All outputs matched the stored latents for their respective schedules.
 
