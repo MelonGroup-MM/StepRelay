@@ -1,6 +1,7 @@
 """Regression tests for the optional Wan inference path."""
 
 import json
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from weakref import ref
@@ -25,7 +26,7 @@ def test_patch_scope_and_versions():
     camera = SimpleNamespace(_prepare_apply_fns_all_dim=prepare)
     model = SimpleNamespace(echorope_apply=rope)
     kwargs = dict(viewmats=torch.ones(1, 2, 4, 4), Ks=None, head_dim=128, patches_x=None)
-    with pytest.raises(RuntimeError, match="injected"), _patch(model, camera, False):
+    with pytest.raises(RuntimeError, match="injected"), _patch(model, camera):
         cached = camera._prepare_apply_fns_all_dim
         original = cached(**kwargs)
         assert original is cached(**kwargs)
@@ -48,7 +49,7 @@ def test_rope_preserves_dtype_and_falls_back():
     x = torch.randn((1, 6, 3, 128), generator=rng, dtype=torch.bfloat16)
     grid = torch.tensor([[3, 2, 1]])
     table = torch.randn((9, 64), generator=rng, dtype=torch.complex128)
-    with _patch(model, camera, False):
+    with _patch(model, camera):
         for start in (0, 1, 0):
             t, h, w = table.split((22, 21, 21), dim=1)
             phase = torch.stack(
@@ -81,7 +82,22 @@ def test_incremental_cache_keeps_matching_slots_and_replaces_stale_versions():
     assert kv[0]["global_end_index"].item() == 8
 
 
-def test_cpu_and_missing_triton(monkeypatch):
+def test_wan_auto_uses_cached_torch_on_supported_cuda(monkeypatch):
+    upstream = SimpleNamespace(
+        causal_model=SimpleNamespace(echorope_apply=lambda *args: None),
+        camera_prope=SimpleNamespace(_prepare_apply_fns_all_dim=lambda **kwargs: None),
+    )
+    monkeypatch.setitem(sys.modules, "solar.backends.wan22.runtime.modeling", upstream)
+    monkeypatch.setattr(torch.version, "hip", None)
+    device = torch.device("cuda")
+    for mode in ("auto", "torch"):
+        assert resolve_mode(mode, device, torch.bfloat16) == "torch"
+        assert resolve_mode(mode, device, torch.float32) == "off"
+    monkeypatch.delattr(upstream.causal_model, "echorope_apply")
+    assert resolve_mode("auto", device, torch.bfloat16) == "indices"
+
+
+def test_unsupported_wan_modes():
     assert resolve_mode("auto", torch.device("cpu"), torch.bfloat16) == "off"
     assert resolve_mode("off", torch.device("cuda"), torch.bfloat16) == "off"
     with pytest.raises(ValueError, match="wan_optimizations"):

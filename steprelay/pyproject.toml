@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "steprelay-video"
-version = "0.8.1"
+version = "0.8.2"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 description = "Step-aligned clean history for autoregressive video diffusion"

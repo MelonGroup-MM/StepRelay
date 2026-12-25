@@ -3,7 +3,7 @@ message: "If you use this software, please cite the accompanying paper."
 title: "Causality Lives Between Steps: What Autoregressive Video Diffusion Needs from Its Past"
 type: software
 abstract: "StepRelay provides training-free pipelined video diffusion and paired temporal seam metrics."
-version: 0.8.1
+version: 0.8.2
 license: Apache-2.0
 authors:
   - family-names: Zhang

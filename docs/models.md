@@ -52,11 +52,11 @@ Wan has two independent controls. `--gpus` assigns steps to devices. `--wan-opti
 
 | Flag | Behavior |
 | --- | --- |
-| `--wan-optimizations auto` (default) | Enable incremental KV writes, host-side index counters and per-forward caching of camera transforms and rotary grids on supported NVIDIA BF16 runs. Try a fused Triton RoPE kernel on Ampere and later. |
-| `--wan-optimizations torch` | Use the same caching and PyTorch rotary math. Select this if the Triton compiler is unavailable or fails. |
+| `--wan-optimizations auto` (default) | Enable incremental KV writes, host-side index counters and per-forward caching of camera transforms and rotary grids on supported NVIDIA BF16 runs. Apply the cached grid with PyTorch. |
+| `--wan-optimizations torch` | Explicitly select the same cached PyTorch path as `auto`. Existing commands keep working. |
 | `--wan-optimizations off` | Restore the previous adapter implementation, including full history writes and the upstream position functions. |
 
-Use `accelerate(runtime, wan_optimizations="auto")` for a loaded Wan runtime. Use `torch.no_grad()` for the full path. Under `torch.inference_mode()` tensor version counters are unavailable, so the fast path keeps only the KV and index optimizations. The position cache temporarily wraps two SolarWM functions during a forward and clears its entries on exit. Run one request at a time per worker. The fused kernel requires one video, BF16 inputs, a contiguous grid and 128-wide heads. Unsupported layouts use the PyTorch or upstream operator. Distributed runs use PyTorch point-to-point communication and one process per GPU.
+Use `accelerate(runtime, wan_optimizations="auto")` for a loaded Wan runtime. Use `torch.no_grad()` for the full path. Under `torch.inference_mode()` tensor version counters are unavailable, so the fast path keeps only the KV and index optimizations. The position cache temporarily wraps two SolarWM functions during a forward and clears its entries on exit. Run one request at a time per worker. The cached rotary path expects one video with a contiguous position grid. Other layouts use the upstream operator. Distributed runs use PyTorch point-to-point communication and one process per GPU.
 
 **Benchmark interpretation.** Add one of these options to a Wan generation command. Use a different output folder per measurement.
 

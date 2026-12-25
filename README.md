@@ -50,12 +50,14 @@ H3 retains the upstream execution order and has no step-parallel speedup claim. 
 
 | GPUs | Wan 2.2 · 81 frames | Hunyuan 1.5 · 77 frames | Recommended use |
 | ---: | ---: | ---: | --- |
-| 1 | 0.66× | 0.69× | Check StepRelay outputs. For lower latency use standard decoding (`--gpus 1 --offset 3`). |
-| 2 | 1.10× | 1.04× | Smallest pipeline. Check that the modest gain holds on your hardware. |
+| 1 | 0.65× | 0.69× | Check StepRelay outputs. For lower latency use standard decoding (`--gpus 1 --offset 3`). |
+| 2 | 1.08× | 1.04× | Smallest pipeline. Check that the modest gain holds on your hardware. |
 | 3 | 1.17× | 1.15× | Use when a fourth GPU is unavailable. Two steps still share a GPU. |
-| 4 | **1.93×** | **1.76×** | Use `--gpus 4` or leave `--gpus auto` on a four-GPU host. |
+| 4 | **1.92×** | **1.76×** | Use `--gpus 4` or leave `--gpus auto` on a four-GPU host. |
 
-**How to read the table.** Each speedup compares StepRelay at offset 0 with single-GPU standard decoding **using the same operator optimizations**. We report the median of eight paired denoising speedups per model on H100 80 GB GPUs, including history refresh and communication. With the Wan optimizations disabled only on the reference, the four-GPU speedup is **3.23×** including both scheduling and operator improvements.
+**How to read the table.** Each speedup compares StepRelay at offset 0 with single-GPU standard decoding **using the same operator optimizations**. We report the median of eight paired denoising speedups per model on H100 80 GB GPUs, including history refresh and communication.
+
+**Combined speedup on Wan.** With four GPUs and the default caches, StepRelay reached **3.26×** over single-GPU standard decoding with those optimizations disabled. This includes both scheduling and operator improvements. Use `--benchmark --stock-reference` to measure the combined gain.
 
 **Output consistency.** For both models, every 2-, 3- and 4-GPU run exactly matched the complete BF16 latents of single-GPU StepRelay (48/48 comparisons, maximum absolute difference 0). The first chunk also matched standard decoding in all 64 runs. Later chunks differed from standard decoding because they read history earlier.
 
@@ -77,7 +79,7 @@ Each GPU must fit a full model. Replace `--compare` with `--benchmark` to time b
 
 `--compare` adds a fully committed single-worker reference with matched inputs and random draws. The output directory contains `candidate.mp4`, `standard.mp4`, corresponding latent tensors and a `run.json` manifest. Check `first_chunk` in the manifest before interpreting scores. With no previous chunk to read, both schedules should agree there. Omit `--compare` for generation alone.
 
-**Wan performance.** On compatible NVIDIA GPUs, the launcher enables KV and position caching and can fuse RoPE with Triton. `--benchmark` uses matching optimization settings on both sides. Add `--stock-reference` to compare optimized StepRelay with a single GPU running the standard schedule with these optimizations disabled. See [Wan optimization modes](docs/models.md#wan-optimization-modes).
+**Wan performance.** On supported NVIDIA BF16 runs, `--wan-optimizations auto` uses incremental KV updates and shares camera transforms and rotary grids across layers. PyTorch applies the rotary embeddings. `--benchmark` uses matching optimization settings on both sides. Add `--stock-reference` to compare optimized StepRelay with a single GPU running the standard schedule with these optimizations disabled. See [Wan optimization modes](docs/models.md#wan-optimization-modes).
 
 ## Connect your own model
 

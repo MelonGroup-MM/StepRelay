@@ -20,7 +20,7 @@ def check_mode(mode):
 
 
 def resolve_mode(mode, device, dtype):
-    """Use a fused kernel only on recent NVIDIA GPUs with a compatible runtime."""
+    """Select cached PyTorch operations when the Wan runtime supports them."""
     check_mode(mode)
     if mode == "off" or device.type != "cuda" or dtype != torch.bfloat16 or torch.version.hip:
         return "off"
@@ -34,13 +34,6 @@ def resolve_mode(mode, device, dtype):
         getattr(camera_prope, "_prepare_apply_fns_all_dim", None)
     ):
         return "indices"
-    if mode == "auto" and torch.cuda.get_device_capability(device)[0] >= 8:
-        try:
-            from ._rotary import rotate
-        except ImportError:
-            return "torch"
-        if callable(rotate):
-            return "triton"
     return "torch"
 
 
@@ -53,20 +46,18 @@ def _tensor_key(t):
 @contextmanager
 def position_cache(mode):
     """Temporarily wrap upstream functions for exactly one student forward."""
-    if mode not in ("triton", "torch"):
+    if mode != "torch":
         yield
         return
     from solar.backends.wan22.runtime.modeling import camera_prope, causal_model
 
-    with _PATCH_LOCK, _patch(causal_model, camera_prope, mode == "triton"):
+    with _PATCH_LOCK, _patch(causal_model, camera_prope):
         yield
 
 
 @contextmanager
-def _patch(model, camera, fuse):
+def _patch(model, camera):
     owner = get_ident()
-    if fuse:
-        from ._rotary import rotate
     prepare = camera._prepare_apply_fns_all_dim
     original_rope = model.echorope_apply
     cameras, grids = {}, {}
@@ -123,14 +114,6 @@ def _patch(model, camera, fuse):
                 -1,
             )
             grids[key] = (phase.reshape(length, 1, -1), freqs)
-        if (
-            fuse
-            and x.is_cuda
-            and width == 128
-            and x.dtype == torch.bfloat16
-            and freqs.dtype == torch.complex128
-        ):
-            return rotate(x, grids[key][0])
         # Match the original fp64 complex product and its final dtype conversion.
         values = torch.view_as_complex(x[0].to(torch.float64).reshape(length, heads, -1, 2))
         return torch.view_as_real(values * grids[key][0]).flatten(2).unsqueeze(0).type_as(x)

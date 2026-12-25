@@ -31,16 +31,18 @@ Each pair shares a checkpoint, initial image, conditioning, sampler and random d
 
 ## GPU scaling checks
 
-### StepRelay 0.8.1 on H100
+### H100 measurements
 
-We tested the installed `steprelay-video` 0.8.1 and `seam-metrics` 0.6.1 wheels on a single node per model with H100 80 GB GPUs, CUDA 12.9 and PyTorch 2.9.1. Each model used eight inputs, batch size one, BF16 and four steps. For each input, we kept the checkpoint, conditioning, seed and random draws fixed across placements. Wan used the Triton path selected by `auto` on both schedules. A wrapper normalized the FlashAttention 3 return format for SolarWM on both paths. Hunyuan used the upstream minWM operators.
+We used one node per model with H100 80 GB GPUs, CUDA 12.9 and PyTorch 2.9.1. Each model used eight inputs, batch size one, BF16 and four steps. For each input, we kept the checkpoint, conditioning, seed and random draws fixed across placements.
+
+Wan used the same cached PyTorch implementation for both schedules. The standard and four-GPU timings used `torch` in 0.8.1. We measured StepRelay on one to three GPUs with `auto` in 0.8.2 and checked the four-GPU launcher with the new default. A wrapper normalized the FlashAttention 3 return format for SolarWM on both paths. Hunyuan used the upstream minWM operators in 0.8.1.
 
 | Median denoising time | Standard, 1 GPU | StepRelay, 1 GPU | 2 GPUs | 3 GPUs | 4 GPUs |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Wan 2.2, 81 frames | 2.740 s | 4.173 s | 2.490 s | 2.334 s | 1.423 s |
+| Wan 2.2, 81 frames | 2.709 s | 4.176 s | 2.506 s | 2.324 s | 1.411 s |
 | Hunyuan 1.5, 77 frames | 14.000 s | 20.344 s | 13.401 s | 12.161 s | 7.961 s |
 
-After one warmup per input and configuration, we timed three calls and took the median. Each call uses the slowest worker's time, including re-encoding, transfers and result distribution. Loading, input encoding, VAE decoding and file I/O are excluded. The table shows medians over inputs. The [speedups](../README.md#gpu-benchmarks) use the median of per-input ratios, each relative to the same clip's standard time. For Wan, turning off the optional optimizations only on the standard path gave a 4.596 s reference and a 3.23× combined speedup on four GPUs.
+After one warmup per input and configuration, we timed three calls and took the median. Each call uses the slowest worker's time, including re-encoding, transfers and result distribution. Loading, input encoding, VAE decoding and file I/O are excluded. The table shows medians over inputs. The [speedups](../README.md#gpu-benchmarks) use the median of per-input ratios, each relative to the same clip's standard time. For Wan, turning off the optional optimizations only on the standard path gave a 4.596 s reference and a 3.26× combined speedup on four GPUs.
 
 We compared full BF16 latent tensors with `torch.equal`. Standard decoding (offset 3) reproduced the upstream sampler on all 16 inputs. With StepRelay (offset 0), all 64 first chunks matched standard decoding. All 48 multi-GPU outputs matched their single-GPU StepRelay counterparts, including every later chunk. The CLI independently reproduced both outputs on one four-GPU input per model. These tests check numerical consistency across placements. See [paired quality checks](#paired-quality-checks) for visual differences between schedules.
 
@@ -83,8 +85,8 @@ The [CPU suite](../tests) covers the scheduler, five KV layouts, reference check
 
 | Environment | Checks |
 | --- | --- |
-| Linux x86-64, Python 3.12, PyTorch 2.16 CPU | 145 passed including 2, 3 and 4 Gloo workers. Wan and Hunyuan launch previews passed for 1–4 devices. |
-| macOS arm64, Python 3.12, PyTorch 2.8 | 145 passed using the installed wheels. The CPU example also produced an offline report. |
+| Linux x86-64, Python 3.12, PyTorch 2.16 CPU | 145 passed on 0.8.1 including 2, 3 and 4 Gloo workers. Wan and Hunyuan launch previews passed for 1–4 devices. |
+| macOS arm64, Python 3.12, PyTorch 2.8 | 146 passed with StepRelay 0.8.2 and seam-metrics 0.6.1 installed from wheels. The CPU example also produced an offline report. |
 | Standalone metrics, Python 3.9 on macOS and 3.12 on Linux | 53 passed in each environment. A BF16 test that creates its fixture using PyTorch ran in the full suite. |
 
 The benchmark tests simulate the CUDA allocator and cross-worker maximum. Real memory and latency measurements require an actual GPU run. On one Apple silicon machine, importing PyTorch 2.16 alone aborted in Xbyak. If you encounter this on the CPU example, use a fresh Python 3.12 environment and run `python -m pip install "torch==2.8.0" ./steprelay ./seam_metrics` from the repository root.

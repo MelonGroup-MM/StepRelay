@@ -1,5 +1,10 @@
 # Release notes
 
+## StepRelay 0.8.2
+
+- Wan now uses cached PyTorch rotary embeddings by default. We removed the fused Triton kernel after the cached path ran faster on all eight paired 81-frame inputs.
+- Both `auto` and `torch` select the cached path on supported runtimes. The `off` setting still disables the Wan optimizations. Hunyuan and H3 are unchanged.
+
 ## StepRelay 0.8.1 and seam-metrics 0.6.1
 
 These two packages can be installed separately. The scheduler needs PyTorch. The array metrics need NumPy.

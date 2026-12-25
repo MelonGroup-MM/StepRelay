@@ -370,7 +370,7 @@ def main(argv=None):
         "--wan-optimizations",
         choices=("auto", "torch", "off"),
         default="auto",
-        help="Wan BF16 inference. auto uses fused RoPE when supported. torch skips Triton. off disables these optimizations.",
+        help="Wan BF16 inference. auto and torch use PyTorch caching when supported. off disables these optimizations.",
     )
     p.add_argument(
         "--stock-reference",
