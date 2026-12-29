@@ -34,7 +34,7 @@ If you need to transform arguments or outputs, pass a function with signature `d
 
 If the model already implements `denoise_step(x, ctx)` and `encode_clean(clean, ctx)` and declares integer `num_steps` and `chunk_size`, use `accelerate(model)`. Pass either size explicitly when missing or to override it. Specify `window` in chunks for bounded history. You can also pass bound methods of the same model. All paths use the same scheduler. There is no registration step.
 
-**Denoise.** Map `ctx.step` to the upstream sampler's timestep. Convert a flow or velocity prediction to the clean estimate using that sampler. Return `(clean, next_input)` or `Prediction(clean, next_input)`. At the final step, return the model's final output tensor alone if convenient. Both tensors must retain the shape, dtype and device of `x`.
+**Denoise.** Map `ctx.step` to the upstream sampler's timestep. Convert a flow or velocity prediction to the clean estimate using that sampler. Return `(clean, next_input)` or `Prediction(clean, next_input)`. At the final step, return the model's final output tensor alone if convenient. Both tensors must retain the shape, dtype and device of `x`. The callback adapter snapshots them before the next model call, so you can return reusable output buffers.
 
 **Encode.** Apply the same clean-history forward used by the native serial decoder, often at timestep zero. Use the cache passed to this call. Re-encoding can see newer history than denoising did. Return just the current chunk's clean KV or the visible history with the current chunk appended. The scheduler keeps an independent copy of the new chunk. Avoid publishing keys from the noisy forward.
 
@@ -52,7 +52,7 @@ The input and output shape is `[batch, latent_frames, channels, height, width]`.
 | Layer dictionaries with separate vision tensors | `KVCache.layers(dim=2, keys=("k_vision", "v_vision"))` | Empty list or initialized layers |
 | Fixed buffers written in place, each shaped `[B,T,H,D]` | `KVCache.preallocated(init_cache, tokens_per_frame=n)` | Initialized buffers with zero visible history |
 
-Import `KVCache` from `steprelay`. Use `pair()` for `(key, value)` and `pairs()` for `((key, value),)`. All transmitted keys and values must have equal shape, dtype and device. The dtype and device must match the input latents. Only K and V travel between workers. Rebuild other fields locally or pass them as conditions.
+Import `KVCache` from `steprelay`. Use `pair()` for `(key, value)` and `pairs()` for `((key, value),)`. Keep a fixed KV shape and dtype across layers, calls and workers. Each snapshot lives on the local latent device. It can use FP16, BF16, FP32 or FP64 independently of the latent precision. For example, an FP32 sampler can return BF16 keys and values without converting them. Only K and V travel between workers. Rebuild other fields locally or pass them as conditions.
 
 For a dynamic cache, the first encoding determines how many tokens form one chunk. The API accepts that many tokens or the complete visible prefix plus that many. Provide the cache before any native eviction when returning a full prefix. If a model truncates the prefix itself, return just the newly written chunk.
 
@@ -92,7 +92,13 @@ Slice time-dependent conditioning from `ctx.frame_start` through `ctx.frame_star
 
 1. Generate native serial latents for at least two chunks. Match conditioning, initial noise, sampler settings and intermediate noise. Include a run longer than the cache window when applicable.
 2. Run the local `compare` call above. It checks the fully committed output (`offset=num_steps-1`) against `native_latents` before generating the candidate. This reuses the standard pass. A mismatch raises an assertion. Set `rtol=0, atol=0` for exact equality. To verify the serial path alone, call `runner.check_reference(noise, native_latents, condition=condition, seed=42)`.
-3. `compare` also checks first-chunk agreement. Reset mutable model state and match random draws across calls. Later chunks may change as they read earlier predictions. For [temporal continuity](../seam_metrics/README.md), run `seam_metrics.evaluate_batch(candidate, reference=standard, chunk_size=runner.chunk_size)` on the returned tensors.
+3. `compare` checks first-chunk agreement and rejects non-finite values anywhere in either output. Reset mutable model state and match random draws across calls. Later chunks may change as they read earlier predictions. For [temporal continuity](../seam_metrics/README.md), run `seam_metrics.evaluate_batch(candidate, reference=standard, chunk_size=runner.chunk_size)` on the returned tensors.
 4. For parallel execution, use `runner.schedule.recommended_workers(available)` to choose a starting count and `runner.schedule.placement(workers)` to inspect the mapping. Launch one process and model replica per GPU, set the local CUDA device and initialize the default NCCL process group. Up to `num_steps` workers can share the steps. Pass `distributed=True` when binding on each rank. Use identical inputs and check that distributed output matches the local StepRelay result. The assembled latents are returned on every rank.
+
+Try the [same example](../examples/custom_model.py) on two GPUs without downloading a checkpoint. It compares **every chunk** against local StepRelay at zero tolerance. Use `--nproc-per-node=3` or `4` to check other placements.
+
+```sh
+torchrun --standalone --nnodes=1 --node-rank=0 --nproc-per-node=2 examples/custom_model.py --distributed
+```
 
 For variable first blocks, attention sinks, heterogeneous layer shapes or custom cache eviction, use the [lower-level adapter protocol](../steprelay/README.md#adapter-contract) where possible. The generic transport still requires fixed-size chunk tensors and a uniform packed snapshot. An engine with its own parallel execution can use `StepRelay.plan` directly.

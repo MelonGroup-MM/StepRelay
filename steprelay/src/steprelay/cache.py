@@ -5,6 +5,8 @@ from typing import Callable, Optional, Tuple
 
 import torch
 
+_KV_DTYPES = (torch.float16, torch.bfloat16, torch.float32, torch.float64)
+
 
 @dataclass(frozen=True)
 class KVCache:
@@ -114,14 +116,18 @@ class KVCache:
             frames = noise.size(1)
             if window is not None:
                 frames = min(frames, (window + 1) * chunk_size)
+            dtype = None
             for x in self._entries(base):
                 self._check(x)
                 if x.size(self.dim) < frames * self.tokens_per_frame:
                     raise ValueError(
                         "insufficient KV capacity for visible history and current chunk"
                     )
-                if x.device != noise.device or x.dtype != noise.dtype:
-                    raise ValueError("preallocated KV must match the latent dtype and device")
+                if x.device != noise.device:
+                    raise ValueError("preallocated KV must be on the latent device")
+                if x.dtype not in _KV_DTYPES or (dtype is not None and x.dtype != dtype):
+                    raise ValueError("preallocated KV must use one floating-point dtype")
+                dtype = x.dtype
         return base
 
     def restore(self, history, base, chunk, chunk_size):

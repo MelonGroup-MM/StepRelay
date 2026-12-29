@@ -89,6 +89,7 @@ def write_csv(result, path, *, clip="sample"):
         "boundary",
         "within",
     ]
+    reference_fields = ("reference_boundary", "reference_within")
     bands = ("low", "mid", "high")
     measures = ("R", "reference_R", "delta_R")
     rows = []
@@ -113,6 +114,7 @@ def write_csv(result, path, *, clip="sample"):
         if "model" in record:
             row.update({key: record.get(key) for key in run_fields})
         if "delta_per_boundary" in score:
+            row.update({key: score.get(key) for key in reference_fields})
             values = score["delta_per_boundary"]
             peak = values.index(max(values))
             row["max_delta_frame"] = score["boundaries"][peak]
@@ -125,6 +127,8 @@ def write_csv(result, path, *, clip="sample"):
         columns.extend(run_fields)
     if any("low_R" in row for row in rows):
         columns.extend(f"{band}_{key}" for band in bands for key in measures)
+    if any("reference_boundary" in row for row in rows):
+        columns.extend(reference_fields)
     with Path(path).open("w", encoding="utf-8-sig", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=columns)
         writer.writeheader()

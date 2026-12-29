@@ -161,6 +161,11 @@ def evaluate(
     """Measure one latent clip or decoded video. See README for normalization and units."""
     if (latents is None) == (video is None):
         raise ValueError("provide exactly one of latents or video")
+    if reference_key is not None and reference is None:
+        raise ValueError(
+            "reference_key requires a reference. For two keys in one file, "
+            "pass the same file as both inputs."
+        )
     mode = "latent" if video is None else "pixel"
     source = latents if video is None else video
     expected = None
@@ -271,6 +276,8 @@ def _score(values, ref, boundaries, mode, crop, stride):
     if ref is not None:
         base = measure(ref)
         result["reference_R"] = base["R"]
+        result["reference_boundary"] = base["boundary"]
+        result["reference_within"] = base["within"]
         result["delta_R"] = metrics["R"] - base["R"]
         result["reference_changes"] = ref[:, 0].tolist()
         result["reference_per_boundary"] = base["per_boundary"]
@@ -295,4 +302,6 @@ def seam_ratio(latents, **kwargs):
 
 
 def excess_seam_ratio(latents, reference, **kwargs):
+    if reference is None:
+        raise ValueError("excess seam ratio requires a reference")
     return evaluate(latents, reference=reference, **kwargs)["delta_R"]

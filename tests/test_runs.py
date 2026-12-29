@@ -142,7 +142,8 @@ def test_matched_runs(run, capsys):
         ]
     )
     assert (run / "figs/b/latent.svg").is_file()
-    assert "mean_delta_R" in capsys.readouterr().err
+    stderr = capsys.readouterr().err
+    assert "mean_delta_R" in stderr and "mean_reference_R" in stderr
     change(parent / "b", offset=1)
     with pytest.raises(ValueError, match="consistent"):
         evaluate_runs(parent)
@@ -266,6 +267,56 @@ def test_invalid_run_metadata(run, bad):
     change(run, **bad)
     with pytest.raises(ValueError):
         evaluate_run(run)
+
+
+def test_pairing_warning_does_not_corrupt_json(run, capsys):
+    change(run, first_chunk={"exact_match": False})
+    main(["--run", str(run)])
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["first_chunk_exact"] is False
+    assert "first chunks differ" in captured.err
+
+
+@pytest.mark.parametrize(
+    "candidate,reason",
+    [
+        ({"samples_s": []}, "denoising samples"),
+        ({"samples_s": [True]}, "denoising samples"),
+        ({"samples_s": [0, 1, 2]}, "denoising samples"),
+        ({"samples_s": [1, 2, 3]}, "median disagrees"),
+        ({"warmup": -1}, "warmup"),
+        ({"warmup": 2}, "disagree on warmup"),
+        ({"device": "GPU B"}, "disagree on device"),
+        ({"samples_s": [1, 1]}, "disagree on repeats"),
+    ],
+)
+def test_mismatched_benchmark_protocol(run, candidate, reason):
+    base = dict(median_s=1, warmup=1, samples_s=[1], device="GPU A")
+    change(run, denoising=dict(speedup=1, standard=base, candidate={**base, **candidate}))
+    with pytest.raises(ValueError, match=reason):
+        evaluate_run(run)
+
+
+def test_only_pool_matching_timing_protocols(run):
+    import shutil
+
+    from seam_metrics import evaluate_runs
+
+    parent = run / "protocols"
+    for name in ("a", "b"):
+        folder = parent / name
+        folder.mkdir(parents=True)
+        for f in run.iterdir():
+            if f.is_file():
+                shutil.copyfile(f, folder / f.name)
+        arm = dict(median_s=1, samples_s=[0.8, 1.2], device=name, warmup=1)
+        change(folder, denoising=dict(speedup=1, standard=arm, candidate=arm))
+    with pytest.raises(ValueError, match="b: inconsistent timing protocol"):
+        evaluate_runs(parent)
+    change(parent / "b", gpus=2)
+    result = evaluate_runs(parent)
+    assert result["clips"]["a"]["timing_protocol"] == dict(device="a", warmup=1, repeats=2)
+    assert set(result["summary"]["timing_by_gpus"]) == {"2", "4"}
 
 
 def test_report_separates_different_reference_optimizations(run):

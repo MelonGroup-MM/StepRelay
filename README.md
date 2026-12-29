@@ -1,6 +1,6 @@
 # StepRelay
 
-[Paper (arXiv:2612.41961)](https://arxiv.org/abs/2612.41961) · [PDF](https://arxiv.org/pdf/2612.41961) · [BibTeX](#paper-and-license)
+[Paper (arXiv:2612.41961)](https://arxiv.org/abs/2612.41961) · [PDF](https://arxiv.org/pdf/2612.41961) · [BibTeX](#paper-and-license) · [v1.0.0](https://github.com/MelonGroup-MM/StepRelay/releases/tag/v1.0.0)
 
 **Training-free multi-GPU inference for autoregressive video diffusion.** Start the next chunk before the previous one finishes. Each denoising step reads a refreshed clean prediction through the model's own KV cache.
 
@@ -50,7 +50,7 @@ This example runs locally. [Check against your native sampler](docs/adapters.md#
 | Wan 2.2 · 81 frames | 0.65× | 1.08× | 1.17× | **1.92×** |
 | Hunyuan 1.5 · 77 frames | 0.69× | 1.04× | 1.15× | **1.76×** |
 
-Median of eight paired denoising speedups per model on H100 GPUs, including KV refresh and communication. Both decoders use the same operator optimizations. With those optimizations disabled on the baseline only, Wan reached **3.26×** on four GPUs.
+These StepRelay 0.8.x results are medians over eight paired H100 runs per model, including KV refresh and communication. Both decoders use the same operator optimizations. With those optimizations disabled on the baseline only, Wan reached **3.26×** on four GPUs.
 
 All 48 multi-GPU runs matched single-GPU **StepRelay** latents exactly. Later chunks can differ from standard decoding, so review matched clips on your inputs. [Measurement protocol](docs/validation.md#gpu-scaling-checks) · [Quality checks](docs/validation.md#paired-quality-checks)
 

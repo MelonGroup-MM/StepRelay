@@ -6,6 +6,8 @@ from .devices import device_plan
 from .pipeline import Adapter, Pipeline, Prediction, accelerate
 from .schedule import StepRelay
 
+__version__ = "1.0.0"
+
 
 def generate(model, **kwargs):
     """Run the local, single-node launcher and return the result directory."""

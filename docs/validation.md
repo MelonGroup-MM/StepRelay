@@ -1,5 +1,17 @@
 # Validation
 
+## 1.0 distributed checks
+
+On 2, 3 and 4 H100 GPUs with PyTorch 2.9.1 and CUDA 12.9, the [NCCL test](../tests/nccl_smoke.py) matched single-GPU StepRelay exactly in all 96 configurations. Each GPU count covers four KV dtypes (FP16, BF16, FP32, FP64), four offsets and one or seven chunks. The synthetic sampler uses FP32 latents and a two-chunk history window. The [adapter example](../examples/custom_model.py) also matched every chunk on all three placements.
+
+```sh
+for n in 2 3 4; do
+  torchrun --standalone --nnodes=1 --node-rank=0 --nproc-per-node="$n" tests/nccl_smoke.py
+done
+```
+
+Run from the repository root with the scheduler installed on a host with four available GPUs. These checks exercise transport and scheduling. The model quality and latency measurements below come from earlier releases.
+
 ## Paired quality checks
 
 Each pair shares a checkpoint, initial image, conditioning, sampler and random draws. The candidate uses StepRelay at offset 0. The reference uses fully committed history. We counted a visible regression when the candidate showed a clear additional problem, such as a disappearing object or a sudden deformation. A change in camera path alone did not qualify.
@@ -86,7 +98,7 @@ The [CPU suite](../tests) covers the scheduler, five KV layouts, reference check
 | Environment | Checks |
 | --- | --- |
 | Linux x86-64, Python 3.12, PyTorch 2.16 CPU | 145 passed on 0.8.1 including 2, 3 and 4 Gloo workers. Wan and Hunyuan launch previews passed for 1–4 devices. |
-| macOS arm64, Python 3.12, PyTorch 2.8 | 146 passed with StepRelay 0.8.2 and seam-metrics 0.6.1 installed from wheels. The CPU example also produced an offline report. |
-| Standalone metrics, Python 3.9 on macOS and 3.12 on Linux | 53 passed in each environment. A BF16 test that creates its fixture using PyTorch ran in the full suite. |
+| macOS arm64, Python 3.12, PyTorch 2.8 | 164 passed with both 1.0.0 wheels. The CPU example also produced an offline report. |
+| Standalone metrics, Python 3.9 on macOS | 66 passed with seam-metrics 1.0.0. The BF16 fixture requires PyTorch and ran in the full suite. |
 
 The benchmark tests simulate the CUDA allocator and cross-worker maximum. Real memory and latency measurements require an actual GPU run. On one Apple silicon machine, importing PyTorch 2.16 alone aborted in Xbyak. If you encounter this on the CPU example, use a fresh Python 3.12 environment and run `python -m pip install "torch==2.8.0" ./steprelay ./seam_metrics` from the repository root.

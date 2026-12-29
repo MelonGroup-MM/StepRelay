@@ -23,6 +23,20 @@ def test_latent_and_reference():
     assert decoded_boundaries(20, 4) == [13, 29, 45, 61]
 
 
+def test_missing_reference_is_not_an_unpaired_score(tmp_path, capsys):
+    with pytest.raises(ValueError, match="requires a reference"):
+        evaluate(ramp(), chunk_size=3, reference_key="base")
+    with pytest.raises(ValueError, match="requires a reference"):
+        excess_seam_ratio(ramp(), None, chunk_size=3)
+    path = tmp_path / "x.npy"
+    np.save(path, ramp())
+    with pytest.raises(SystemExit):
+        main(["--latents", str(path), "--chunk-size", "3", "--reference-key", "base"])
+    captured = capsys.readouterr()
+    assert "--reference-key requires --reference" in captured.err
+    assert captured.out == ""
+
+
 def test_modalities_and_bands(tmp_path):
     a = np.random.default_rng(1).normal(size=(9, 2, 32, 32)).astype("f")
     result = evaluate(a, reference=a, chunk_size=3, frequency_bands=True)
@@ -145,6 +159,8 @@ def test_csv_batch_and_peak(tmp_path):
     row = results["clip.npy"]
     assert row["mode"] == "latent" and row["max_delta_frame"] == "12"
     assert float(row["max_delta_R"]) == 3 and float(row["delta_R"]) == 0.5
+    assert float(row["boundary"]) == 1.5 and float(row["reference_boundary"]) == 1
+    assert float(row["within"]) == float(row["reference_within"]) == 1
     assert float(row["low_delta_R"]) == 0.5 and row["high_R"] == ""
 
 

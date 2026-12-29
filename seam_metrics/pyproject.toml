@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "seam-metrics"
-version = "0.6.1"
+dynamic = ["version"]
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 description = "Measure temporal discontinuities at video chunk boundaries"
@@ -18,6 +18,9 @@ tensors = ["safetensors>=0.4"]
 
 [project.scripts]
 seam-eval = "seam_metrics.cli:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "seam_metrics.__version__"}
 
 [tool.setuptools.packages.find]
 where = ["src"]

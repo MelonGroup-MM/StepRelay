@@ -2,13 +2,15 @@
 
 Score temporal transitions at video chunk boundaries. The base install requires only NumPy. From this directory, use `python -m pip install .` for arrays, or `python -m pip install '.[video,tensors]'` to add PyAV and safetensors. The command `seam-eval` and `python -m seam_metrics` are equivalent.
 
+Run `seam-eval --version` to record the evaluator version alongside your scores.
+
 ## Output formats
 
 - `--out results.csv` writes one row per clip and domain (latent or pixel). `R`, `reference_R` and `delta_R` are clip scores. `max_delta_frame` marks the first frame of the boundary with the largest signed increase, and `max_delta_R` gives that local difference. A negative maximum means all boundary differences were negative. Optional band scores appear in separate columns. Missing and undefined scores are blank.
 - `--out results.json` includes all boundaries, raw transition differences, and aggregate results for batches. Omit `--out` to send JSON to stdout. Add `--plots timelines` for per-clip SVG plots.
 - In Python, `write_csv(result, "results.csv")` accepts the result of `evaluate`, `evaluate_batch`, `evaluate_changes`, `evaluate_run` or `evaluate_runs`. Import it from `seam_metrics`.
 
-Wan benchmark reports include `standard_optimizations` and `candidate_optimizations` when recorded. Keep runs with different optimization pairs in separate parent folders to avoid combining unlike speed ratios.
+Paired summaries give `mean_R`, `mean_reference_R` and `mean_delta_R`, with equal weight per clip. In the CSV or JSON, compare `boundary` and `within` to `reference_boundary` and `reference_within`. A lower ratio can result from more motion inside chunks even if boundary changes stay the same.
 
 ## Score a StepRelay run
 
@@ -32,6 +34,8 @@ Use `--report NEW_DIR` on any input to export an offline report. Add `--top N` t
 | `scores.json` | Inspect all scores, batch summaries and timing by GPU count when present. |
 
 `--runs` treats every direct non-hidden subdirectory as one run. Use a dedicated parent and keep plots and other output folders outside it. The model, offset, reference availability and video settings must agree. The caller is responsible for matching checkpoint and input protocols. Inspect `summary.latent` and `summary.pixel` separately. Use independent inputs when interpreting the bootstrap interval. Repeated runs of one input at different GPU counts are a timing check. They contribute repeated quality scores.
+
+Keep different optimization pairs in separate parent folders. Within each GPU count, timed runs must agree on the recorded device, PyTorch and CUDA versions, warmup count and repeat count. The evaluator checks medians against raw samples when available. Each run's JSON includes the recorded settings under `timing_protocol`. A first-chunk mismatch prints a warning on stderr even when piping JSON to another program.
 
 ```python
 from seam_metrics import evaluate_run, evaluate_runs
@@ -114,7 +118,7 @@ for row in rank_clips(scores, by="peak")[:8]:
 write_report(scores, "review")
 ```
 
-Use `videos=frames` for a pixel batch in BTHWC layout. Both batches need a leading batch axis. Use `layout="BCTHW"` for channel-first latents. A dictionary such as `{"clip01": "out/clip01.npy"}` also works. Supply the same clip IDs for references and any per-clip boundary map. The return value contains `clips` and `summary`.
+Use `videos=frames` for a pixel batch in BTHWC layout. Both batches need a leading batch axis. Use `layout="BCTHW"` for channel-first latents. A dictionary such as `{"clip01": "out/clip01.npy"}` also works. Supply the same clip IDs for references and any per-clip boundary map. Every paired clip needs a reference. To score unpaired clips, omit `reference` for the entire batch. The return value contains `clips` and `summary`.
 
 Open `review/index.html` to switch between `peak` and `mean`. Paired rankings use the largest **signed** per-boundary ΔR or the clip's ΔR. Unpaired rankings use R. Results are ranked separately by mode and pairing. To select one domain in Python, use `rank_clips(scores, by="mean", mode="latent")`. A peak can highlight a local change that the mean dilutes. Review the suggested transition and sample lower-ranked clips too. A high score alone cannot establish a visible seam.
 

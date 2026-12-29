@@ -9,6 +9,7 @@ import tempfile
 from importlib.util import find_spec
 from pathlib import Path
 
+from . import __version__
 from .devices import device_plan
 
 
@@ -88,11 +89,15 @@ def _check_output(path, shape=None):
     if path.is_symlink() or not path.is_file() or path.stat().st_size == 0:
         raise ValueError(f"worker did not write {path.name}")
     if shape is not None:
+        import torch
         from safetensors import safe_open
 
         with safe_open(path, framework="pt", device="cpu") as tensors:
             if "z" not in tensors.keys() or tuple(tensors.get_slice("z").get_shape()) != shape:
                 raise ValueError(f"{path.name} must contain a BTCHW tensor z of shape {shape}")
+            z = tensors.get_tensor("z")
+            if not z.is_floating_point() or not torch.isfinite(z).all():
+                raise ValueError(f"{path.name} contains non-floating or non-finite latents")
 
 
 def _compare_first_chunk(folder, chunk_size):
@@ -159,6 +164,7 @@ def generate(
     compare=False,
     latents_only=False,
     dry_run=False,
+    preflight=False,
     benchmark=False,
     wan_optimizations="auto",
     stock_reference=False,
@@ -168,8 +174,12 @@ def generate(
     Pass either an image and prompt or an existing safetensors condition file.
     The process owns worker launch. Do not call it from inside torchrun.
     """
-    if any(type(v) is not bool for v in (compare, latents_only, dry_run, benchmark)):
-        raise ValueError("compare, latents_only, dry_run and benchmark must be booleans")
+    if any(type(v) is not bool for v in (compare, latents_only, dry_run, preflight, benchmark)):
+        raise ValueError(
+            "compare, latents_only, dry_run, preflight and benchmark must be booleans"
+        )
+    if dry_run and preflight:
+        raise ValueError("choose either dry_run or preflight")
     from .adapters.wan_fast import check_mode
 
     check_mode(wan_optimizations)
@@ -210,6 +220,7 @@ def generate(
     frames, block = (21, 3) if wan else (20, 4)
     manifest = {
         "schema": "steprelay.run.v1",
+        "steprelay_version": __version__,
         **plan,
         "offset": offset,
         "seed": seed,
@@ -238,6 +249,9 @@ def generate(
     config = _preflight(
         model, base, checkpoint, image, condition, camera, config, gpus, latents_only
     )
+    if preflight:
+        print(json.dumps({**manifest, "preflight": "passed"}, indent=2))
+        return folder
     folder.parent.mkdir(parents=True, exist_ok=True)
     # Isolate encoders and the VAE from the DiT workers to release VRAM between phases.
     with tempfile.TemporaryDirectory(dir=folder.parent, prefix=".steprelay-") as tmp:
@@ -267,6 +281,9 @@ def generate(
             args = [
                 "torch.distributed.run",
                 "--standalone",
+                # Override multi-node PET_* settings inherited from cluster jobs.
+                "--nnodes=1",
+                "--node-rank=0",
                 f"--nproc_per_node={workers}",
                 "--module",
                 worker,
@@ -340,6 +357,7 @@ def main(argv=None):
         prog="steprelay-run",
         description="Generate a video from local model assets. Use a new output directory.",
     )
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     p.add_argument("model", choices=("wan", "hunyuan"))
     p.add_argument(
         "--checkpoint",
@@ -386,10 +404,16 @@ def main(argv=None):
     )
     p.add_argument("--latents-only", action="store_true")
     p.add_argument("--out", type=Path)
-    p.add_argument(
+    checks = p.add_mutually_exclusive_group()
+    checks.add_argument(
         "--dry-run",
         action="store_true",
         help="show the plan without checking assets, starting workers or creating files",
+    )
+    checks.add_argument(
+        "--preflight",
+        action="store_true",
+        help="check visible GPUs, required paths and modules without loading weights or launching workers",
     )
     args = p.parse_args(argv)
     if args.gpus != "auto":
@@ -403,7 +427,7 @@ def main(argv=None):
         )
     except (ValueError, OSError) as e:
         p.error(str(e))
-    if not args.dry_run:
+    if not (args.dry_run or args.preflight):
         print(folder)
 
 

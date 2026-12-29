@@ -13,6 +13,8 @@ Install just the packages you need. The scheduler distribution is `steprelay-vid
 | Measure temporal seams with NumPy | `python -m pip install ./seam_metrics` | [Array API](../seam_metrics/README.md#latent-protocol) |
 | Score MP4 or safetensors files on a CPU | `python -m pip install './seam_metrics[video,tensors]'` | [Score an existing pair](#score-an-existing-pair) |
 
+You can also install the wheels from the [1.0.0 release](https://github.com/MelonGroup-MM/StepRelay/releases/tag/v1.0.0) without a checkout. In the download directory, run `python -m pip install steprelay_video-1.0.0-py3-none-any.whl seam_metrics-1.0.0-py3-none-any.whl`. Check the versions with `steprelay-run --version` and `seam-eval --version`. The examples below use the source checkout.
+
 ## Try it on a CPU
 
 From the repository root, run a tiny causal model through its native sampler and StepRelay, then inspect the boundary scores. This check needs no model weights.
@@ -32,13 +34,13 @@ Open `review/index.html` in your browser. This synthetic run checks the integrat
 | [minWM Hunyuan 1.5 Action2V DMD](models.md#minwm-hunyuan-15) | `steprelay-run hunyuan` or `accelerate(model)` | 77 frames, 1 GPU for checks, 2–4 for pipelining |
 | [SolarWM-H3 Stage 2](models.md#solarwm-h3) | `SolarH3()` or `compare_h3(...)` | **Experimental.** History selection inside the upstream sequence-parallel rollout |
 
-H3 retains the upstream execution order and has no step-parallel speedup claim. These integrations target the specific autoregressive checkpoints above.
+H3 retains the upstream execution order and has no step-parallel speedup claim. These integrations target the specific autoregressive checkpoints above. A separate [SparkStreamer integration proposal](https://github.com/AlibabaResearch/SparkDiffusion/pull/8) lives in SparkDiffusion.
 
 [Quality checks on 64 pairs per model](validation.md#paired-quality-checks) found occasional object changes on Wan and cropping or deformation on H3. Hunyuan showed some distortions in both decoders. Inspect matched videos on your target inputs before deployment.
 
 ## Choose GPUs
 
-Each GPU must fit a full replica. At offset 0, `--gpus auto` uses up to four visible GPUs per request. On shared hosts, set `CUDA_VISIBLE_DEVICES` first. Preview placement with `--dry-run` and check latency with `--benchmark`. See [how to benchmark](models.md#choosing-gpus) and [measurement details](validation.md#gpu-scaling-checks).
+Each GPU must fit a full replica. At offset 0, `--gpus auto` uses up to four visible GPUs per request. On shared hosts, set `CUDA_VISIBLE_DEVICES` first. Use `--dry-run` for placement, `--preflight` with your full command for path and dependency checks, and `--benchmark` for latency. See [how to benchmark](models.md#choosing-gpus) and [measurement details](validation.md#gpu-scaling-checks).
 
 For the four-step models, use `--gpus 1 --offset 3` for serial decoding. Two GPUs give a modest gain. With three GPUs, two steps still share a worker. Four GPUs give each step its own worker. See the [measured speedups](../README.md#gpu-benchmarks).
 

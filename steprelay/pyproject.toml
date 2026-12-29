@@ -4,13 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "steprelay-video"
-version = "0.8.2"
+dynamic = ["version"]
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 description = "Step-aligned clean history for autoregressive video diffusion"
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = ["torch>=2.2"]
+
+[tool.setuptools.dynamic]
+version = {attr = "steprelay.__version__"}
 
 [tool.setuptools.packages.find]
 where = ["src"]

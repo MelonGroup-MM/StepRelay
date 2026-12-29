@@ -1,11 +1,11 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite the accompanying paper."
-title: "Causality Lives Between Steps: What Autoregressive Video Diffusion Needs from Its Past"
+title: "StepRelay"
 type: software
 abstract: "StepRelay provides training-free pipelined video diffusion and paired temporal seam metrics."
-version: 0.8.2
+version: "1.0.0"
 license: Apache-2.0
-authors:
+authors: &authors
   - family-names: Zhang
     given-names: Zekun
   - family-names: Cai
@@ -23,3 +23,10 @@ authors:
   - family-names: Yuan
     given-names: Kun
 repository-code: "https://github.com/MelonGroup-MM/StepRelay"
+preferred-citation:
+  type: article
+  title: "Causality Lives Between Steps: What Autoregressive Video Diffusion Needs from Its Past"
+  authors: *authors
+  journal: "arXiv"
+  year: 2026
+  url: "https://arxiv.org/abs/2612.41961"

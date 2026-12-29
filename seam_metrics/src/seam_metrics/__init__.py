@@ -10,6 +10,8 @@ from .metrics import (
 from .report import rank_clips, write_csv, write_report, write_svg
 from .runs import evaluate_batch, evaluate_run, evaluate_runs
 
+__version__ = "1.0.0"
+
 __all__ = [
     "evaluate_batch",
     "evaluate_changes",

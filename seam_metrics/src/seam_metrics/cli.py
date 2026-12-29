@@ -5,6 +5,7 @@ import json
 import sys
 from pathlib import Path
 
+from . import __version__
 from .metrics import PROFILES
 from .report import rank_clips, write_csv, write_report, write_svg
 from .runs import _folders, evaluate_batch, evaluate_run, evaluate_runs
@@ -43,6 +44,7 @@ def _emit(opts, result, clip):
             label = "mean_" if "clips" in row else ""
             line = f"{mode}: {label}R={row[label + 'R']:.4f}"
             if label + "delta_R" in row:
+                line += f"  {label}reference_R={row[label + 'reference_R']:.4f}"
                 line += f"  {label}delta_R={row[label + 'delta_R']:+.4f}"
                 if not label:
                     deltas = row["delta_per_boundary"]
@@ -59,15 +61,15 @@ def _emit(opts, result, clip):
                 f"over {group['clips']} run(s)",
                 file=sys.stderr,
             )
-        records = result.get("clips", {"input": result})
-        failed = sum(record.get("first_chunk_exact") is False for record in records.values())
-        if failed:
-            print(
-                f"Warning: first chunks differ in {failed} run(s). Check pairing and precision.",
-                file=sys.stderr,
-            )
     else:
         print(json.dumps(result, allow_nan=False, indent=2))
+    records = result.get("clips", {"input": result})
+    failed = sum(record.get("first_chunk_exact") is False for record in records.values())
+    if failed:
+        print(
+            f"Warning: first chunks differ in {failed} run(s). Check pairing and precision.",
+            file=sys.stderr,
+        )
 
 
 def main(argv=None):
@@ -75,6 +77,7 @@ def main(argv=None):
         prog="seam-eval",
         description="Measure chunk boundary changes in one clip or a directory.",
     )
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     inputs = p.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--run", type=Path, help="StepRelay output directory with run.json")
     inputs.add_argument("--runs", type=Path, help="parent directory of matched run folders")
@@ -180,6 +183,11 @@ def main(argv=None):
             return
         if opts.chunk_size is None and opts.boundaries is None and opts.profile is None:
             raise ValueError("choose --profile, --chunk-size or --boundaries")
+        if opts.reference_key is not None and opts.reference is None:
+            raise ValueError(
+                "--reference-key requires --reference. For two keys in one file, "
+                "pass the same file as both inputs."
+            )
         if not src.exists():
             raise ValueError(f"missing input {src}")
         if opts.reference and (

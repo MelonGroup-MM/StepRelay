@@ -9,6 +9,38 @@ import numpy as np
 from .metrics import VIDEO_PROFILES, evaluate
 
 
+def _positive_time(value):
+    return type(value) in (int, float) and np.isfinite(value) and value > 0
+
+
+def _timing_protocol(values, key):
+    """Check the optional fields recorded by the benchmark runner."""
+    protocol = {}
+    for field in ("device", "torch_version", "cuda_version"):
+        value = values.get(field)
+        if value is not None:
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"invalid {key} {field}")
+            protocol[field] = value
+    if "warmup" in values:
+        warmup = values["warmup"]
+        if type(warmup) is not int or warmup < 0:
+            raise ValueError(f"invalid {key} warmup")
+        protocol["warmup"] = warmup
+    if "samples_s" in values:
+        samples = values["samples_s"]
+        if (
+            not isinstance(samples, list)
+            or not samples
+            or not all(map(_positive_time, samples))
+        ):
+            raise ValueError(f"invalid {key} denoising samples")
+        if not np.isclose(values["median_s"], np.median(samples), rtol=1e-5, atol=0):
+            raise ValueError(f"{key} denoising median disagrees with recorded samples")
+        protocol["repeats"] = len(samples)
+    return protocol
+
+
 def _manifest(root):
     manifest = root / "run.json"
     if manifest.is_symlink() or not manifest.is_file():
@@ -47,29 +79,20 @@ def _manifest(root):
     if "denoising" in data:
         timings = data["denoising"]
         speedup = timings.get("speedup") if isinstance(timings, dict) else None
-        if (
-            not data["paired"]
-            or type(speedup) not in (int, float)
-            or not np.isfinite(speedup)
-            or speedup <= 0
-        ):
+        if not data["paired"] or not _positive_time(speedup):
             raise ValueError("invalid denoising speedup")
         if "standard" in timings or "candidate" in timings:
             for key in ("standard", "candidate"):
                 values = timings.get(key)
                 seconds = values.get("median_s") if isinstance(values, dict) else None
-                if (
-                    type(seconds) not in (int, float)
-                    or not np.isfinite(seconds)
-                    or seconds <= 0
-                ):
+                if not _positive_time(seconds):
                     raise ValueError(f"invalid {key} denoising time")
                 if "peak_allocated_bytes" in values:
                     peak = values["peak_allocated_bytes"]
                     if type(peak) is not int or peak < 0:
                         raise ValueError(f"invalid {key} peak memory")
             ratio = timings["standard"]["median_s"] / timings["candidate"]["median_s"]
-            if not np.isclose(speedup, ratio, rtol=1e-5):
+            if not np.isclose(speedup, ratio, rtol=1e-5, atol=0):
                 raise ValueError("denoising speedup disagrees with recorded times")
             for key in ("standard", "candidate"):
                 if timings[key].get("optimizations", "off") not in (
@@ -98,14 +121,20 @@ def evaluate_run(directory, *, frequency_bands=True, crop=12):
     if "denoising" in data:
         results["denoising_speedup"] = data["denoising"]["speedup"]
         if "standard" in data["denoising"]:
+            protocol = {}
             for key in ("standard", "candidate"):
                 values = data["denoising"][key]
+                for field, value in _timing_protocol(values, key).items():
+                    if protocol.setdefault(field, value) != value:
+                        raise ValueError(f"standard and candidate disagree on {field}")
                 results[key + "_s"] = values["median_s"]
                 results[key + "_denoising_fps"] = data["decoded_frames"] / values["median_s"]
                 if "peak_allocated_bytes" in values:
                     results[key + "_peak_gib"] = values["peak_allocated_bytes"] / 2**30
                 if "optimizations" in data["denoising"][key]:
                     results[key + "_optimizations"] = data["denoising"][key]["optimizations"]
+            if protocol:
+                results["timing_protocol"] = protocol
     for mode, extension in modes.items():
 
         def artifact(name, ext=extension):
@@ -133,6 +162,7 @@ def _aggregate(rows):
     out = {"clips": len(rows), "mean_R": float(np.mean([r["R"] for r in rows.values()]))}
     if "delta_R" in next(iter(rows.values())):
         delta = np.asarray([r["delta_R"] for r in rows.values()])
+        out["mean_reference_R"] = float(np.mean([r["reference_R"] for r in rows.values()]))
         out["mean_delta_R"] = float(delta.mean())
         if len(delta) > 1:
             rng = np.random.default_rng(42)
@@ -189,6 +219,9 @@ def evaluate_batch(latents=None, *, videos=None, reference=None, boundaries=None
             raise ValueError(
                 f"unmatched clip IDs. Missing references {missing[:3]}, extra references {extras[:3]}"
             )
+        for name, ref in refs.items():
+            if ref is None:
+                raise ValueError(f"{name}: missing reference in paired batch")
     if isinstance(boundaries, Mapping) and boundaries.keys() != clips.keys():
         raise ValueError("boundary map must match the clip IDs")
     rows = {}
@@ -248,9 +281,14 @@ def evaluate_runs(parent, *, frequency_bands=True, crop=12):
     if len(modes) > 1:
         raise ValueError("keep benchmark optimization modes consistent across runs")
     by_gpus = {}
-    for record in clips.values():
+    protocols = {}
+    for name, record in clips.items():
         if "denoising_speedup" in record and "gpus" in record:
-            by_gpus.setdefault(record["gpus"], []).append(record["denoising_speedup"])
+            gpus = record["gpus"]
+            protocol = record.get("timing_protocol")
+            if protocols.setdefault(gpus, protocol) != protocol:
+                raise ValueError(f"{name}: inconsistent timing protocol for {gpus} GPUs")
+            by_gpus.setdefault(gpus, []).append(record["denoising_speedup"])
     if by_gpus:
         summary["timing_by_gpus"] = {
             str(gpus): {"clips": len(samples), "median_speedup": float(np.median(samples))}

@@ -43,6 +43,8 @@ def test_plan_only(tmp_path, capsys, model, frames, block):
 
 
 def test_launcher_pairs_same_inputs(monkeypatch, tmp_path):
+    monkeypatch.setenv("PET_NNODES", "6")
+    monkeypatch.setenv("PET_NODE_RANK", "3")
     save = pytest.importorskip("safetensors.torch").save_file
     monkeypatch.setattr(cli, "_preflight", lambda *args: None)
     calls = []
@@ -78,12 +80,44 @@ def test_launcher_pairs_same_inputs(monkeypatch, tmp_path):
         assert calls[0][calls[0].index(k) + 1] == calls[1][calls[1].index(k) + 1]
     assert [c[c.index("--offset") + 1] for c in calls] == [0, 3]
     assert "--nproc_per_node=4" in calls[0] and "--nproc_per_node=1" in calls[1]
+    assert all("--nnodes=1" in c and "--node-rank=0" in c for c in calls)
     assert json.loads((dst / "run.json").read_text())["first_chunk"] == {
         "exact_match": True,
         "max_abs_diff": 0.0,
     }
     with pytest.raises(FileExistsError):
         generate("hunyuan", checkpoint="dmd", condition="in", latents_only=True, out=dst)
+
+
+def test_preflight_checks_inputs_without_writing(tmp_path, monkeypatch, capsys):
+    from steprelay import __version__
+
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 2)
+    monkeypatch.setattr(cli, "find_spec", lambda name: object())
+    monkeypatch.setattr(cli, "_execute", lambda *args: pytest.fail("launched worker"))
+    condition = tmp_path / "cond.safetensors"
+    target = tmp_path / "new" / "out"
+    args = [
+        "hunyuan",
+        "--preflight",
+        "--checkpoint",
+        str(tmp_path),
+        "--out",
+        str(target),
+        "--condition",
+        str(condition),
+        "--latents-only",
+    ]
+    with pytest.raises(SystemExit):
+        main(args)
+    assert "condition must point" in capsys.readouterr().err
+    condition.touch()
+    main(args)
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["preflight"] == "passed" and plan["steprelay_version"] == __version__
+    assert not target.parent.exists()
+    with pytest.raises(SystemExit):
+        main([*args, "--dry-run"])
 
 
 def test_first_chunk_diagnostic(tmp_path, capsys):
@@ -95,6 +129,11 @@ def test_first_chunk_diagnostic(tmp_path, capsys):
     save({"z": x}, candidate)
     assert cli._compare_first_chunk(tmp_path, 3)["exact_match"]
     assert not capsys.readouterr().err
+    x[:, -1] = float("inf")
+    save({"z": x}, candidate)
+    with pytest.raises(ValueError, match="non-finite"):
+        cli._check_output(candidate, tuple(x.shape))
+    x[:, -1] = 10
     x[:, 2] = -0.5
     save({"z": x}, candidate)
     assert cli._compare_first_chunk(tmp_path, 3) == {

@@ -23,6 +23,7 @@ jobs:
         run: |
           python -I -c 'from importlib.util import find_spec; assert find_spec("torch") is None and find_spec("steprelay") is None'
           seam-eval --help
+          seam-eval --version
           python -m pytest -q -c /dev/null tests/test_metrics.py tests/test_formats.py tests/test_runs.py tests/test_review.py
 
   packages:
@@ -51,6 +52,13 @@ jobs:
           echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
       - name: Test installed packages and command lines
         run: |
+          python -I - <<'PY'
+          from importlib.metadata import version
+          import seam_metrics, steprelay
+          assert version("seam-metrics") == seam_metrics.__version__
+          assert version("steprelay-video") == steprelay.__version__
+          PY
+          steprelay-run --version
           python -m pytest -q -c /dev/null tests
           python examples/custom_model.py --report "$RUNNER_TEMP/review"
           test -s "$RUNNER_TEMP/review/index.html"

@@ -49,6 +49,16 @@ def test_pixel_replay_and_batch():
     assert rank_clips(group)[0]["peak"] == 2
     assert rank_clips(group)[1]["peak"] == 0
     assert group["summary"]["mean_delta_R"] == 1
+    assert group["summary"]["mean_reference_R"] == 1
+    assert group["summary"]["mean_R"] == 2
+
+
+@pytest.mark.parametrize("missing", ["first", "last"])
+def test_missing_reference_in_paired_batch(missing):
+    a = np.arange(21, dtype="f").reshape(21, 1, 1, 1)
+    clips = {"first": a, "last": a}
+    with pytest.raises(ValueError, match=f"{missing}: missing reference"):
+        evaluate_batch(clips, reference={**clips, missing: None}, profile="wan")
 
 
 def test_mapping_and_batch_do_not_average_clips():

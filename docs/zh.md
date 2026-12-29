@@ -74,13 +74,21 @@ print(rank_clips(scores, by="peak")[:8])
 write_report(scores, "review")
 ```
 
-通用执行器要求分块等长，输入输出使用 `[B,T,C,H,W]`。各层传输的 KV 需要能打包为固定形状的张量，设备和数据类型与潜变量一致。特殊首块、注意力汇聚 token、环形缓存等情形需要定制处理。详见[接口指南](adapters.md)和[底层适配器协议](../steprelay/README.md#adapter-contract)。
+通用执行器要求分块等长，输入输出使用 `[B,T,C,H,W]`。各层传输的 KV 需要能打包为固定形状的张量，与本卡潜变量放在同一设备上。KV 精度允许独立选择 FP16、BF16、FP32 或 FP64，同一次生成的各层、各步和各卡须一致。特殊首块、注意力汇聚 token、环形缓存等情形需要定制处理。详见[接口指南](adapters.md)和[底层适配器协议](../steprelay/README.md#adapter-contract)。
+
+用下面的命令验证多卡通信，无需下载权重。它会把多卡输出与单卡 StepRelay 逐块做精确比较。把进程数改成 3 或 4 可以验证其他分配方式。
+
+```sh
+torchrun --standalone --nnodes=1 --node-rank=0 --nproc-per-node=2 examples/custom_model.py --distributed
+```
 
 ## 按卡数选择运行方式
 
 先用 `steprelay-run wan --dry-run` 或 `steprelay-run hunyuan --dry-run` 查看分配。无需权重。在没有 CUDA 的机器上也能预览，`cuda_count_sufficient=false` 表示本机可见卡数不足。默认 `--gpus auto` 依次选择可见 GPU，最多用 `4 - offset` 张。每张卡都要能放下完整模型。共享机器请先用 `CUDA_VISIBLE_DEVICES` 限定可用卡，程序不会判断卡是否空闲。
 
 **单请求优先用四卡。** 下表使用 H100 80 GB，按默认四步调度（`offset=0`）运行。每个模型各测 8 条输入，加速比取逐条配对结果的中位数，基线为采用相同算子优化的单卡标准解码。
+
+在完整生成命令后加 `--preflight` 可检查可见卡数、模块和所需文件路径，不加载权重、启动进程或创建目录。运行 `steprelay-run --version` 和 `seam-eval --version` 可查看两个包各自的版本。下表沿用 0.8.x 的实测数据。
 
 | 卡数 | 第 0 至 3 步对应的卡 | Wan 2.2（81 帧） | Hunyuan 1.5（77 帧） | 配置建议 |
 | ---: | --- | ---: | ---: | --- |

@@ -1,8 +1,10 @@
-"""Two callbacks for a small causal model. Run on a CPU with only PyTorch."""
+"""Check two model callbacks on CPU or with torchrun on 2–4 GPUs."""
 
 import argparse
+import os
 
 import torch
+import torch.distributed as dist
 
 from steprelay import accelerate, bind_step
 
@@ -49,20 +51,25 @@ def serial_reference(model, noise, prompt):
     return torch.cat(outputs, dim=1)
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--report", help="Write a seam report in a new directory (requires seam-metrics)"
-    )
-    args = parser.parse_args()
+def run(args, parser):
     model = TinyVideoModel()
     noise = torch.randn(1, 12, 4, 8, 8, generator=torch.Generator().manual_seed(1234))
+    if args.distributed:
+        noise = noise.cuda()
+        dist.broadcast(noise, src=0)
     prompt = 0.25
     expected = serial_reference(model, noise, prompt)
     runner = bind(model)
     candidate, standard = runner.compare(
         noise, reference=expected, condition=prompt, rtol=0, atol=0
     )
+    if args.distributed:
+        parallel = bind(model, distributed=True).generate(noise, condition=prompt)
+        torch.testing.assert_close(parallel, candidate, rtol=0, atol=0)
+        if dist.get_rank() != 0:
+            return
+        print(f"All chunks matched local StepRelay exactly on {dist.get_world_size()} GPUs.")
+        candidate = parallel
     print(
         "Native serial reference and first chunk matched. Output shape", tuple(candidate.shape)
     )
@@ -74,3 +81,32 @@ if __name__ == "__main__":
         scores = evaluate_batch(candidate, reference=standard, chunk_size=runner.chunk_size)
         folder = write_report(scores, args.report)
         print("Synthetic example report", folder / "index.html")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--distributed",
+        action="store_true",
+        help="Check torchrun output against local StepRelay",
+    )
+    parser.add_argument(
+        "--report", help="Write a seam report in a new directory (requires seam-metrics)"
+    )
+    args = parser.parse_args()
+    if args.distributed:
+        workers = int(os.environ.get("WORLD_SIZE", "1"))
+        if not 2 <= workers <= 4 or int(os.environ.get("LOCAL_WORLD_SIZE", "0")) != workers:
+            parser.error(
+                "Use 2–4 GPUs, e.g. torchrun --standalone --nnodes=1 --nproc-per-node=2 "
+                "examples/custom_model.py --distributed"
+            )
+        if torch.cuda.device_count() < workers:
+            parser.error(f"Need {workers} visible CUDA devices")
+        torch.cuda.set_device(int(os.environ["LOCAL_RANK"]))
+        dist.init_process_group("nccl")
+    try:
+        run(args, parser)
+    finally:
+        if args.distributed:
+            dist.destroy_process_group()

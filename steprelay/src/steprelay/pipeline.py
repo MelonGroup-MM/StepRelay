@@ -49,7 +49,10 @@ class _Pairing:
             raise ValueError("use at least two chunks to test the model's history reads")
         serial = copy(self)
         serial.schedule = StepRelay(self.schedule.steps, self.schedule.steps - 1)
-        return serial.generate(noise.clone(), **inputs)
+        standard = serial.generate(noise.clone(), **inputs)
+        if not torch.isfinite(standard).all():
+            raise ValueError("non-finite latents in the serial output")
+        return standard
 
     def _checked_serial(self, noise, reference, rtol, atol, inputs):
         if (
@@ -84,6 +87,8 @@ class _Pairing:
             standard = self._checked_serial(noise, reference, rtol, atol, inputs)
         standard = standard.clone()
         candidate = self.generate(noise.clone(), **inputs)
+        if not torch.isfinite(candidate).all():
+            raise ValueError("non-finite latents in the candidate output")
         torch.testing.assert_close(
             candidate[:, : self.chunk_size],
             standard[:, : self.chunk_size],

@@ -172,7 +172,9 @@ class CallbackAdapter:
             not ctx.is_last and not isinstance(pred.next_input, torch.Tensor)
         ):
             raise TypeError("denoise must provide tensors for clean and non-final next_input")
-        return pred
+        # Compiled samplers may reuse output buffers on the next call. Both
+        # predictions can outlive this invocation while other chunks advance.
+        return Prediction(pred.clean.clone(), None if ctx.is_last else pred.next_input.clone())
 
     def encode(self, clean, chunk, step, history):
         ctx = self._context(chunk, step, history)

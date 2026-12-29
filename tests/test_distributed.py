@@ -24,6 +24,25 @@ class Tiny:
         return clean.mean(1, keepdim=True) + sum(history) * 0.01
 
 
+class MixedPrecision(Tiny):
+    def __init__(self, dtype):
+        self.dtype = dtype
+
+    def denoise(self, x, chunk, step, history):
+        assert x.dtype == torch.float32
+        assert all(h.dtype == self.dtype for h in history)
+        return super().denoise(x, chunk, step, history)
+
+    def encode(self, clean, chunk, step, history):
+        return super().encode(clean, chunk, step, history).to(self.dtype)
+
+
+class WrongShape(Tiny):
+    def encode(self, clean, chunk, step, history):
+        snapshot = super().encode(clean, chunk, step, history)
+        return snapshot.unsqueeze(-1) if dist.get_rank() == 1 else snapshot
+
+
 class CausalPairs:
     def denoise_step(self, x, ctx):
         past = ctx.cache[0][0].mean() if ctx.cache is not None else 0
@@ -59,11 +78,27 @@ def _worker(rank, init, workers):
                 **opts,
             ).generate(z, condition=3, seed=17)
             assert torch.equal(local, parallel), (rank, offset)
+            # Depending on the offset, the first writer need not be rank zero.
+            model = MixedPrecision(torch.bfloat16)
+            out = accelerate(model, offset=offset, distributed=True).generate(z)
+            assert torch.equal(out, accelerate(model, offset=offset).generate(z))
         # Catch configuration mismatches collectively before sending KV tensors.
         with pytest.raises(ValueError, match="incompatible latent geometry or schedules"):
             accelerate(Tiny(), distributed=True, offset=int(rank > 0)).generate(z)
         with pytest.raises(ValueError, match="incompatible latent geometry or schedules"):
             accelerate(Tiny(), distributed=True).generate(z if rank == 0 else z[:, :2])
+        short = Tiny()
+        if rank == 0:
+            short.steps = 1
+        with pytest.raises(ValueError, match="incompatible latent geometry or schedules"):
+            accelerate(short, distributed=True).generate(z)
+        with pytest.raises(ValueError, match="incompatible encoded KV on rank 1"):
+            accelerate(WrongShape(), distributed=True).generate(z)
+        with pytest.raises(ValueError, match="incompatible encoded KV on rank 1"):
+            dtype = torch.float16 if rank == 1 else torch.bfloat16
+            accelerate(MixedPrecision(dtype), distributed=True).generate(z)
+        with pytest.raises(ValueError, match="incompatible encoded KV on rank 0"):
+            accelerate(MixedPrecision(torch.int32), distributed=True).generate(z)
         # A failed configuration check leaves the group usable for a new request.
         assert torch.equal(
             accelerate(Tiny(), distributed=True).generate(z), accelerate(Tiny()).generate(z)

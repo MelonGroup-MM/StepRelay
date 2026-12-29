@@ -335,15 +335,58 @@ def test_method_mapping_serial_validation_and_one_pair():
         bind_step(None)
 
 
-def test_preallocated_scratch_slot_cannot_leak_across_calls():
+def test_denoiser_can_reuse_both_output_buffers():
+    class Reusing(Model):
+        num_steps = 4
+        chunk_size = 2
+
+        def __init__(self):
+            self.clean = torch.empty_like(noise()[:, :2])
+            self.nxt = torch.empty_like(self.clean)
+
+        def denoise_step(self, x, ctx):
+            self.clean.copy_(x + 1)
+            self.nxt.copy_(self.clean)
+            return self.clean, self.nxt
+
+    candidate, standard = accelerate(Reusing()).compare(noise())
+    assert torch.equal(candidate, noise() + 4)
+    assert torch.equal(standard, candidate)
+
+
+@pytest.mark.parametrize("failure", ["candidate", "serial"])
+def test_compare_rejects_nonfinite_later_chunks(failure):
+    class Broken(Model):
+        num_steps = 3
+        chunk_size = 2
+
+        def denoise_step(self, x, ctx):
+            # On the second chunk, read step 0 (candidate) or step 2 (serial).
+            if ctx.chunk == 1 and ctx.step == 0:
+                if (ctx.cache[0][0].max() == 0) == (failure == "candidate"):
+                    return x, x * float("nan")
+            return x, x
+
+        def encode_clean(self, clean, ctx):
+            return torch.full_like(clean, ctx.step)
+
+    runner = accelerate(Broken(), cache=KVCache.tensor())
+    with pytest.raises(ValueError, match=f"non-finite.*{failure}"):
+        runner.compare(noise())
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
+def test_preallocated_scratch_slot_cannot_leak_across_calls(dtype):
     def init(model, z, condition):
-        return [dict(k=z.new_full((2, 4), 9), v=z.new_full((2, 4), 9))]
+        buf = z.new_full((2, 4), 9, dtype=dtype)
+        return [dict(k=buf, v=buf.clone())]
 
     class Scratch:
         num_steps = 3
         chunk_size = 2
 
         def denoise_step(self, x, ctx):
+            assert ctx.cache[0]["k"].dtype == dtype
             ctx.cache[0]["k"][:].fill_(7)
             return x, x
 

@@ -22,6 +22,8 @@ Run `steprelay-run wan --dry-run` or `steprelay-run hunyuan --dry-run` before lo
 
 Set `--gpus 1` through `--gpus 4` to override the count. The mapping preserves the requested history policy. For fully committed decoding use `--gpus 1 --offset 3` without pairing. H3 uses upstream sequence parallelism and has no step placement option.
 
+Add `--preflight` to a complete generation command to check visible GPU count, required file and directory paths, module availability and output path conflicts. This prints a JSON plan, leaves the output directory untouched and starts no workers. It cannot verify checkpoint contents or available VRAM. Remove the flag to run. The launcher explicitly requests one node for both schedules, even inside a multi-node allocation.
+
 In Python, `from steprelay import device_plan` and `device_plan("wan", visible_gpus=8)` preview an eight-device host. Without a count the planner queries CUDA. A CPU-only host can preview plans with `cuda_count_sufficient=false`. No workers start during a preview.
 
 **Measure on your hardware.** Replace `--compare` with `--benchmark`. Both schedules use the same conditioning and random draws. Each runs one warmup and three timed passes. `run.json` stores the individual times, medians and single-GPU standard time divided by candidate time. Timing covers denoising, KV refresh and communication, taking the slowest rank per pass. It excludes worker startup, loading, input encoding, VAE decoding and file I/O. A ratio below one means standard decoding was faster.
@@ -42,7 +44,7 @@ seam-eval --runs runs --report results
 
 ### Reading a benchmark
 
-`run.json` stores the warmup count, per-repeat latencies, median, device name for rank zero, PyTorch and CUDA versions, and `peak_allocated_bytes` for each schedule. The peak is the largest PyTorch allocation total on any single worker across measured denoising calls. It includes resident weights. Other processes, allocator reserve, external CUDA allocations and codec work are outside that measurement.
+`run.json` stores `steprelay_version`, the warmup count, per-repeat latencies, median, device name for rank zero, PyTorch and CUDA versions, and `peak_allocated_bytes` for each schedule. The peak is the largest PyTorch allocation total on any single worker across measured denoising calls. It includes resident weights. Other processes, allocator reserve, external CUDA allocations and codec work are outside that measurement.
 
 `seam-eval --runs runs --report results` exports `standard_peak_gib`, `candidate_peak_gib` and the corresponding `*_denoising_fps` columns in `clips.csv`. The rate divides decoded frame count by median denoising seconds. It excludes the time to decode frames. A paired run has one timing record even when the CSV has separate latent and pixel rows. Keep optimization settings and checkpoint fixed when comparing GPU counts. For a reproducible comparison select a fixed GPU set, and change only `--gpus`. Check the output for numerical drift as well as time.
 
@@ -165,8 +167,8 @@ save_file(
 ```sh
 export PYTHONPATH="$SOLAR:${PYTHONPATH:-}"
 CONFIG="$SOLAR/configs/solar_wm/wan22_ti2v_5b/infer_stage2_sgf_81f.yaml"
-torchrun --standalone --nproc_per_node=4 --module steprelay.runners.solar_wan --config "$CONFIG" --checkpoint "$CHECKPOINT" --condition wan-input.safetensors --seed 42 --warmup 1 --repeats 3 --out wan.safetensors
-torchrun --standalone --nproc_per_node=1 --module steprelay.runners.solar_wan --config "$CONFIG" --checkpoint "$CHECKPOINT" --condition wan-input.safetensors --seed 42 --offset 3 --warmup 1 --repeats 3 --out wan-standard.safetensors
+torchrun --standalone --nnodes=1 --node-rank=0 --nproc_per_node=4 --module steprelay.runners.solar_wan --config "$CONFIG" --checkpoint "$CHECKPOINT" --condition wan-input.safetensors --seed 42 --warmup 1 --repeats 3 --out wan.safetensors
+torchrun --standalone --nnodes=1 --node-rank=0 --nproc_per_node=1 --module steprelay.runners.solar_wan --config "$CONFIG" --checkpoint "$CHECKPOINT" --condition wan-input.safetensors --seed 42 --offset 3 --warmup 1 --repeats 3 --out wan-standard.safetensors
 seam-eval --latents wan.safetensors --reference wan-standard.safetensors --chunk-size 3 --bands --out wan.json
 ```
 
