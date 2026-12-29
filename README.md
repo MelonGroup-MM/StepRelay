@@ -1,5 +1,7 @@
 # StepRelay
 
+[Paper (arXiv:2612.41961)](https://arxiv.org/abs/2612.41961) · [PDF](https://arxiv.org/pdf/2612.41961) · [BibTeX](#paper-and-license)
+
 **Training-free multi-GPU inference for autoregressive video diffusion.** Start the next chunk before the previous one finishes. Each denoising step reads a refreshed clean prediction through the model's own KV cache.
 
 [中文快速开始](docs/zh.md) · [Connect your model](#connect-your-own-model) · [GPU benchmarks](#gpu-benchmarks) · [Evaluate seams](#evaluate-temporal-seams) · [Quick start](docs/quickstart.md)
@@ -83,6 +85,18 @@ Open `scores/index.html` to find the boundary with the largest increase. For oth
 
 ## Paper and license
 
-*Causality Lives Between Steps: What Autoregressive Video Diffusion Needs from Its Past*
+If you use StepRelay or the seam metrics, please cite [*Causality Lives Between Steps: What Autoregressive Video Diffusion Needs from Its Past*](https://arxiv.org/abs/2612.41961).
+
+```bibtex
+@misc{zhang2026causalitylivesstepsautoregressive,
+  title         = {Causality Lives Between Steps: What Autoregressive Video Diffusion Needs from Its Past},
+  author        = {Zekun Zhang and Yixiang Cai and Zhenyi Deng and Tianle Liu and Tianxiang Wang and Zhengyang Huang and Yuxi Liu and Kun Yuan},
+  year          = {2026},
+  eprint        = {2612.41961},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.CV},
+  url           = {https://arxiv.org/abs/2612.41961}
+}
+```
 
 [Citation](CITATION.cff) · [Apache-2.0](LICENSE) · [Upstream licenses](docs/attribution.md) · [Release notes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
